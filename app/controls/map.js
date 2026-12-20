@@ -9,6 +9,7 @@ const roles = new Set([
   "menuitem",
   "switch",
 ]);
+const inputRoles = new Set([...roles, "textfield", "searchbox", "combobox"]);
 const cleanName = (name) =>
   typeof name === "string" &&
   name.length <= 96 &&
@@ -20,8 +21,9 @@ const cleanName = (name) =>
     ? name.trim().replace(/\s+/gu, " ")
     : "";
 
-function controlMap(snapshot, bounds) {
+function controlMap(snapshot, bounds, { includeInputs = false } = {}) {
   const items = [];
+  const allowedRoles = includeInputs ? inputRoles : roles;
   if (
     typeof snapshot?.window !== "string" ||
     !snapshot.window ||
@@ -30,7 +32,7 @@ function controlMap(snapshot, bounds) {
     return items;
   for (const control of snapshot.controls.slice(0, 128)) {
     if (
-      !roles.has(control?.role) ||
+      !allowedRoles.has(control?.role) ||
       typeof control.id !== "string" ||
       !control.id
     )

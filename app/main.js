@@ -78,8 +78,20 @@ const { Guard, needsReview } = require("./controls/guard");
 const { Numbers, numberCommand } = require("./controls/numbers");
 const { platformAccess } = require("./controls/platform");
 const { pointTarget } = require("./controls/map");
-const { closeLabelWorker } = require("./pointing");
-const { isWorkflow, workflow } = require("./workflows");
+const {
+  displayIdentity,
+  displaySource,
+  focusGuard,
+} = require("./controls/native-scope");
+const { closeLabelWorker, readWords, captureSize } = require("./pointing");
+const { isSkillCommand } = require("./agent/skills");
+const {
+  isWorkflow,
+  isWorkflowRun,
+  publishWorkflowStatus,
+  withWorkflowCursor,
+  workflow,
+} = require("./workflows");
 const {
   approve,
   patchMatches,
@@ -97,7 +109,24 @@ const {
   typeWindowsText,
 } = require("./input-guard");
 const { language, translate } = require("./i18n");
+const { AICoordinator } = require("./ai/coordinator");
+const { DecisionCoordinator } = require("./ai/decision-coordinator");
+const { classifyIntent } = require("./agent/action-schema");
+const { AgentPlanner } = require("./agent/planner");
+const { AgentObserver } = require("./agent/observer");
+const { AgentExecutor } = require("./agent/executor");
+const { AgentController } = require("./agent/agent");
+const { BrowserCDPBackend } = require("./agent/browser-cdp");
+const { CapabilityRouter } = require("./agent/capabilities");
 let locale = "en";
+let settingsRevision = 0;
+let liveSession = 0;
+let decisionCoordinator;
+let ai = null;
+let agent = null;
+let browserCdp = null;
+let activeProjectFolder = null;
+let aiClosed = false;
 const tr = (text, values) => translate(locale, text, values);
 let visibility;
 const provider = () =>
@@ -163,12 +192,42 @@ const relaunch =
   !process.argv.some((arg) => arg.startsWith("--ozone-platform="));
 const providerEnv = relaunch ? {} : takeProviderEnvironment(process.env);
 const mac = process.platform === "darwin";
+// Keep a previously used profile and application ID when the display name changes.
+const previousUserData = app.getPath("userData");
+const profileRoot = app.getPath("appData");
+const knownProfiles = ["Opensky", "opensky", "VEX"].map((name) =>
+  path.join(profileRoot, name),
+);
+const isDefaultProfile = knownProfiles.some(
+  (candidate) =>
+    path.resolve(candidate).toLowerCase() ===
+    path.resolve(previousUserData).toLowerCase(),
+);
+const hasProfile = (candidate) =>
+  ["preferences.json", "vex.db"].some((name) =>
+    fs.existsSync(path.join(candidate, name)),
+  );
+const explicitVexProfile = path.join(profileRoot, "VEX");
+const legacyProfile = knownProfiles.slice(0, 2).find(hasProfile);
+app.setName("VEX");
+app.setPath(
+  "userData",
+  !isDefaultProfile || hasProfile(previousUserData)
+    ? previousUserData
+    : hasProfile(explicitVexProfile)
+      ? explicitVexProfile
+      : legacyProfile || explicitVexProfile,
+);
+const smokeRun = process.argv.some((a) => /(?:^|[\\/])smoke\.js$/.test(a));
 let bar,
+  workspace,
+  workspaceWasVisible = false,
   overlay,
   tray,
   live,
   voice = false,
   busy = false,
+  quitting = false,
   epoch = 0,
   previous,
   escapeTime = 0,
@@ -181,9 +240,19 @@ let config = {},
   shortcut,
   barReady = false,
   startedAtLogin = false;
-const ui = (name, data) =>
-  bar && !bar.isDestroyed() && bar.webContents.send("ui", name, data);
-const status = (text) => ui("status", text);
+const ui = (name, data) => {
+  if (bar && !bar.isDestroyed()) bar.webContents.send("ui", name, data);
+  if (workspace && !workspace.isDestroyed())
+    workspace.webContents.send("workspace", "uiState", {
+      kind: name,
+      payload: data,
+    });
+};
+let statusRevision = 0;
+const status = (text, kind = "notice") => {
+  statusRevision++;
+  ui("status", { text, kind });
+};
 const primary = () => screen.getPrimaryDisplay();
 // On GNOME the person picks which display to share.
 const shared = () => {
@@ -219,6 +288,19 @@ const guard = new Guard({
       onVisible: (visible) => {
         ui("review", visible);
         visibility.review(visible);
+      },
+      trustedWorkspace: (event) =>
+        workspace &&
+        !workspace.isDestroyed() &&
+        event.sender === workspace.webContents &&
+        event.senderFrame === workspace.webContents.mainFrame,
+      onProposal: (proposalState) => {
+        if (workspace && !workspace.isDestroyed())
+          workspace.webContents.send(
+            "workspace",
+            "reviewProposal",
+            proposalState,
+          );
       },
       onShortcut: () => {
         keyboard = true;
@@ -289,10 +371,11 @@ const updates = new Updates({
   dialog,
   shell,
   Notification,
+  allowUpdates: false,
   busy: () => busy || voice,
   beforeRestart: () => stop(),
   progress: (text) => {
-    tray?.setToolTip(text || (voice ? listeningTip() : "Opensky"));
+    tray?.setToolTip(text || (voice ? listeningTip() : "VEX"));
     ui("updateProgress", text);
   },
 });
@@ -319,6 +402,7 @@ function settings() {
   if (waylandOnly)
     return {
       wayland: true,
+      revision: settingsRevision,
       locale,
       language: languageCode(config.language),
       languages: languageCatalog(),
@@ -328,8 +412,10 @@ function settings() {
   return {
     version: app.getVersion(),
     packaged: app.isPackaged,
-    automaticUpdates: !!config.automaticUpdates,
+    automaticUpdates: false,
+    updatesAvailable: false,
     provider: provider(),
+    revision: settingsRevision,
     locale,
     fallbackProvider: availableKey(config, providerEnv) || "gemini",
     defaults,
@@ -498,7 +584,7 @@ function watchEscape() {
         watchEscape();
         clearTimeout(escapeTimer);
         escapeTimer = setTimeout(() => {
-          if (!busy && !voice && !numbers.active)
+          if (!busy && !voice && !numbers.active && !agent?.isRunning())
             globalShortcut.unregister("Escape");
         }, 1050);
         status(tr("Paused · Esc again to close"));
@@ -513,39 +599,50 @@ function clearOverlay() {
     overlay.webContents.send("clear");
   }
 }
+function releaseNativeInput() {
+  try {
+    driver.releaseInput?.();
+  } catch {
+    console.warn("Native input release failed.");
+  }
+}
+
 function cancel() {
   // Whisper interrupts at speech onset, before we know the next command.
   guard.reset(numbers.active);
   disarm();
   epoch++;
+  releaseNativeInput();
   ui("cancel");
   if (!numbers.active) clearOverlay();
 }
 function stop(message = "") {
+  agent?.stop(message || "Stopped by user");
   numbers.clear();
   shortcuts.reset();
   clearTimeout(idleTimer);
   clearTimeout(escapeTimer);
   cancel();
-  live?.close();
-  live = null;
+  closeLiveSession();
   // Ends GNOME's screen sharing. Only a new command or voice session opens it.
   driver.close?.();
   // Release the OCR pool with the session; a new one is built on demand.
   closeLabelWorker();
   voice = busy = false;
   visibility?.restore();
-  tray?.setToolTip("Opensky");
+  tray?.setToolTip("VEX");
   globalShortcut.unregister("Escape");
   ui("reset");
+  if (workspace && !workspace.isDestroyed())
+    workspace.webContents.send("workspace", "voiceState", false);
   status(message);
 }
 function listeningTip() {
   return liveModels[provider()] || provider() === "minicpm"
-    ? tr("Opensky · Sharing screen and microphone")
-    : tr("Opensky · Listening");
+    ? tr("VEX · Sharing screen and microphone")
+    : tr("VEX · Listening");
 }
-function finish(message) {
+function finish(message, kind = "notice") {
   if (guard.unverifiedClick)
     message = tr(
       "No visible change near the click. Check the result before continuing.",
@@ -554,18 +651,17 @@ function finish(message) {
     message = tr("No visible change. Check the result before continuing.");
   guard.reset(numbers.active);
   visibility?.restore();
-  tray?.setToolTip(voice ? listeningTip() : "Opensky");
+  tray?.setToolTip(voice ? listeningTip() : "VEX");
   disarm();
   busy = false;
-  status(message);
+  status(message, kind);
   ui("busy", false);
   if (!voice) {
     if (!numbers.active) globalShortcut.unregister("Escape");
     ui("release");
     clearTimeout(idleTimer);
     idleTimer = setTimeout(() => {
-      live?.close();
-      live = null;
+      closeLiveSession();
     }, 90000);
   }
 }
@@ -597,6 +693,7 @@ function arm() {
       if (id !== monitor) return;
       if (bar.isDestroyed()) return disarm();
       if (moved(current) || driver.typing() || bar.isFocused()) {
+        if (agent?.isRunning()) return stop(tr("Paused · You took control"));
         live?.interrupt();
         finish(tr("Paused · You took control"));
       }
@@ -689,33 +786,42 @@ async function openProgram(name) {
   else await shell.openExternal(target);
 }
 let executing;
-async function act(steps, localOnly = false) {
+let readOnlyWorkflowRunning = false;
+async function act(steps, localOnly = false, guardOptions = null) {
   validate(steps);
-  return runBatch(steps, localOnly);
+  return runBatch(steps, localOnly, undefined, guardOptions);
 }
 // A workflow resolves names as the desktop changes. Keep ownership of the
 // desktop and the expected pointer for the entire sequence, including waits.
-async function runBatch(steps, localOnly, resolveStep) {
-  if (executing === epoch || reviewing())
+async function runBatch(steps, localOnly, resolveStep, guardOptions = null) {
+  if (
+    readOnlyWorkflowRunning ||
+    guard.access.observing ||
+    executing === epoch ||
+    reviewing()
+  )
     throw Error("Paused · Another action is pending.");
   const token = (executing = epoch);
   try {
-    return await execute(steps, localOnly, resolveStep);
+    return await execute(steps, localOnly, resolveStep, guardOptions);
   } finally {
     if (executing === token) executing = undefined;
   }
 }
-async function execute(steps, localOnly, resolveStep) {
+async function execute(steps, localOnly, resolveStep, guardOptions = null) {
   disarm();
   if (!localOnly) shortcuts.reset();
   const token = epoch;
   const { signal } = guard;
+  const display = compositor ? null : displayIdentity(primary());
   const bounds = compositor ? await driver.monitor() : primary().bounds;
   const mode = pointerMode(config.pointerMode);
   let last = await cursor(),
     result = "";
   const check = async (reviewed = false) => {
     if (token !== epoch) throw Error("Cancelled");
+    if (display && display !== displayIdentity(primary()))
+      throw Error("Blocked: display changed during desktop input.");
     const current = await cursor();
     if (reviewed) last = current;
     if (token !== epoch) throw Error("Cancelled");
@@ -755,7 +861,11 @@ async function execute(steps, localOnly, resolveStep) {
     }
     const before = localOnly
       ? {}
-      : await guard.before(s, check, { requireReview: !!resolveStep });
+      : await guard.before(s, check, {
+          requireReview: !!resolveStep || !!guardOptions?.requireReview,
+          bypassRoutineReview: !!guardOptions?.bypassRoutineReview,
+          verifyFocus: guardOptions?.verifyFocus,
+        });
     if (token !== epoch) throw Error("Cancelled");
     const verify = async () => {
       if (localOnly) return;
@@ -793,7 +903,7 @@ async function execute(steps, localOnly, resolveStep) {
       if (token !== epoch) return;
       const file = path.join(
         app.getPath("videos"),
-        "Opensky-" + Date.now() + ".webm",
+        "VEX-" + Date.now() + ".webm",
       );
       await fs.promises.writeFile(file, Buffer.from(data));
       result = localOnly
@@ -852,6 +962,7 @@ async function execute(steps, localOnly, resolveStep) {
         alignWindowsPointer(last, observed, screen, driver.move, mode);
     }
     if (a.includes("click")) {
+      await guardOptions?.verifyFocus?.();
       if (!localOnly) {
         await guard.recheck(before, s);
         const current = await check();
@@ -865,15 +976,22 @@ async function execute(steps, localOnly, resolveStep) {
       );
     }
     if (a === "scroll") {
+      await guardOptions?.verifyFocus?.();
       await check();
       await driver.scroll(s.dy);
     }
     if (a === "press") {
+      await guardOptions?.verifyFocus?.();
+      await check();
       // Otherwise our global stop shortcut intercepts Escape before it
       // reaches the active app (e.g. leaving a text box in Excalidraw).
       const sendEscape =
         s.text.trim().toLowerCase() === "escape" &&
         globalShortcut.isRegistered("Escape");
+      if (sendEscape && guardOptions)
+        throw Error(
+          "Blocked: Escape is reserved for emergency stop during this task.",
+        );
       if (sendEscape) globalShortcut.unregister("Escape");
       try {
         await driver.press(s.text);
@@ -897,14 +1015,21 @@ async function execute(steps, localOnly, resolveStep) {
         },
       });
     else if (a === "type" && process.platform === "win32")
-      await typeWindowsText(s.text, driver, check, (ms) => {
-        if (!localOnly && token === epoch) live?.typingPause?.(ms);
-        return delay(ms);
-      });
+      await typeWindowsText(
+        s.text,
+        driver,
+        check,
+        (ms) => {
+          if (!localOnly && token === epoch) live?.typingPause?.(ms);
+          return delay(ms);
+        },
+        guardOptions?.verifyFocus,
+      );
     else if (a === "type") {
       for (const chunk of linux && !driver.gnome
         ? [s.text]
         : s.text.match(/.{1,60}/gsu)) {
+        await guardOptions?.verifyFocus?.();
         await check();
         await driver.type(chunk);
         await delay(12);
@@ -918,6 +1043,12 @@ async function execute(steps, localOnly, resolveStep) {
 }
 function configured() {
   return Boolean(config.provider || availableKey(config, providerEnv));
+}
+function closeLiveSession() {
+  liveSession++;
+  const previous = live;
+  live = null;
+  previous?.close();
 }
 function connect() {
   if (waylandOnly) throw Error(tr(localOnlyMessage));
@@ -957,10 +1088,13 @@ function connect() {
     deepseek: DeepSeek,
     custom: CustomGateway,
   }[mode];
+  const sessionId = ++liveSession;
+  const isCurrent = () => sessionId === liveSession;
   let settled;
   function prepare() {
+    if (!isCurrent()) return;
     if (!reviewing() && visibility.park()) {
-      tray.setToolTip(voice ? listeningTip() : tr("Opensky · Working"));
+      tray.setToolTip(voice ? listeningTip() : tr("VEX · Working"));
       settled = delay(55);
     }
   }
@@ -971,31 +1105,47 @@ function connect() {
     model: modelSettings(config, providerEnv)[mode],
     ...(mode === "custom" ? { baseUrl: config.customBaseUrl } : {}),
     speed: config.speed,
-    selected: (model) => ui("model", model),
+    selected: (model) => {
+      if (isCurrent()) ui("model", model);
+    },
     audioEnabled: !!config.routerAudio,
     localVoice: mode === "chatgpt" && !!config.localVoice,
     language: languageCode(config.language),
     preferences: [languageInstructions(config.language), config.preferences]
       .filter(Boolean)
       .join("\n"),
-    cancel,
+    cancel: () => {
+      if (isCurrent()) cancel();
+    },
     shortcuts,
     workflow: (text) =>
       isWorkflow(text) ? runWorkflow(text, true) : undefined,
     observe: (frame, share = true) =>
       guard.observe(frame, share && config.shareControls === true),
     point: (text) => guard.point(text, config.language),
-    partial: (text) => ui("partial", text),
+    partial: (text) => {
+      if (isCurrent())
+        ui("partial", { text, revision: settingsRevision, session: sessionId });
+    },
     numbers: (text) => {
       const command = numberCommand(text, numbers.active, config.language);
       if (command !== undefined) return navigate(command);
       numbers.clear();
     },
-    act: (steps, localOnly) =>
-      act(steps, !!localOnly && !steps.some((s) => needsReview(s))),
-    done: finish,
+    act: (steps, localOnly) => {
+      if (!isCurrent()) throw Error("Cancelled");
+      return act(steps, !!localOnly && !steps.some((s) => needsReview(s)));
+    },
+    done: (message) => {
+      if (isCurrent())
+        finish(
+          message,
+          voice && message === "Listening…" ? "notice" : "content",
+        );
+    },
     preview: () => visibility?.restore(),
     error: (message) => {
+      if (!isCurrent()) return;
       stop(message);
       if (
         mode === "chatgpt" &&
@@ -1006,12 +1156,14 @@ function connect() {
         ui("reconnect");
     },
     status: (text) => {
+      if (!isCurrent()) return;
       busy = true;
       ui("busy", true);
       watchEscape();
       status(text);
     },
     frame: async (background = false) => {
+      if (!isCurrent()) return "";
       const token = epoch;
       // Keep the sharing indicator and Stop button visible between commands.
       if (background !== true) prepare();
@@ -1059,7 +1211,7 @@ setupHandler("getKey", (_, id) => {
   if (id === "api")
     return shell.openExternal("https://platform.openai.com/api-keys");
 });
-setupHandler("save", (_, prefs) => {
+setupHandler("save", (event, prefs) => {
   const next = saveConfig(config, prefs, safeStorage, providerEnv);
   if (prefs.provider === "openrouter") {
     const entry = routerList?.find((m) => m.id === prefs.model);
@@ -1068,8 +1220,19 @@ setupHandler("save", (_, prefs) => {
   }
   fs.writeFileSync(configPath, JSON.stringify(next), { mode: 0o600 });
   config = next;
+  locale = language(config.language);
+  settingsRevision++;
   stop();
-  return settings();
+  if (ai && next.provider === "ollama") {
+    ai.ollamaClient.clearDetailsCache();
+    ai.lifecycle.sync().catch(() => {});
+  }
+  const updated = settings();
+  if (bar && !bar.isDestroyed() && event?.sender !== bar.webContents) {
+    ui("settingsSaved", updated);
+  }
+  sendWorkspace("settingsSaved", updated);
+  return updated;
 });
 ipcMain.on("resize", (event, height, settings) => {
   if (
@@ -1085,7 +1248,404 @@ ipcMain.on("resize", (event, height, settings) => {
 });
 ipcMain.on("stop", () => stop());
 ipcMain.on("quit", (event) => {
-  if (event.sender === bar?.webContents) app.quit();
+  if (
+    event.sender === bar?.webContents ||
+    event.sender === workspace?.webContents
+  ) {
+    quitting = true;
+    app.quit();
+  }
+});
+function openWorkspaceWindow(view) {
+  if (!workspace || workspace.isDestroyed()) return;
+  if (workspace.isMinimized()) workspace.restore();
+  workspace.show();
+  workspace.focus();
+  if (view) workspace.webContents.send("workspace", "switchView", view);
+}
+ipcMain.on("openWorkspace", (_, view) => openWorkspaceWindow(view));
+ipcMain.on("toggleBar", () => {
+  if (!bar || bar.isDestroyed()) return;
+  if (bar.isFocused()) {
+    stop();
+    bar.hide();
+  } else show();
+});
+ipcMain.on("toggleBarVoice", () => {
+  if (!bar || bar.isDestroyed()) return;
+  bar.webContents.send("ui", "toggleVoice");
+});
+setupHandler("memoryMetrics", async () => {
+  if (ai) {
+    const snap = await ai.getMemoryStatus();
+    return {
+      ...snap,
+      rssBytes: snap.electronBytes,
+      processCount: snap.electronProcessCount,
+    };
+  }
+  const metrics = app.getAppMetrics();
+  const rssBytes = metrics.reduce(
+    (sum, m) => sum + (m.memory?.workingSetSize || 0) * 1024,
+    0,
+  );
+  return {
+    rssBytes,
+    processCount: metrics.length,
+    isEstimate: true,
+    monitoringActive: false,
+  };
+});
+function sendWorkspace(eventName, payload) {
+  if (workspace && !workspace.isDestroyed()) {
+    workspace.webContents.send("workspace", eventName, payload);
+  }
+}
+setupHandler("aiStatus", () => (ai ? ai.getStatus() : null));
+setupHandler("aiRefreshModels", (_, includeDetails = true) =>
+  ai ? ai.refreshModels({ includeDetails: includeDetails !== false }) : null,
+);
+setupHandler("aiLoadModel", (_, modelName) => {
+  if (!ai) throw Error("AI coordinator is not initialized.");
+  if (typeof modelName !== "string" || !modelName.trim()) {
+    throw Error("Choose an installed local model first.");
+  }
+  return ai.loadModel(modelName.trim(), (p) =>
+    sendWorkspace("aiModelState", p),
+  );
+});
+setupHandler("aiUnloadModel", () => {
+  if (!ai) throw Error("AI coordinator is not initialized.");
+  return ai.unloadModel();
+});
+setupHandler("aiChatSend", (_, payload) => {
+  if (!ai) throw Error("AI coordinator is not initialized.");
+  if (!payload || typeof payload !== "object") {
+    throw Error("Invalid chat request.");
+  }
+  const prompt =
+    typeof payload.prompt === "string" ? payload.prompt.trim() : "";
+  if (!prompt || prompt.length > 24000) {
+    throw Error("Prompt must be a non-empty string up to 24000 characters.");
+  }
+  const validModes = ["home", "conversation", "computer", "study", "developer"];
+  const mode = validModes.includes(payload.mode) ? payload.mode : "home";
+  const conversationId =
+    typeof payload.conversationId === "string" && payload.conversationId
+      ? payload.conversationId
+      : null;
+  const model =
+    typeof payload.model === "string" && payload.model.trim()
+      ? payload.model.trim()
+      : null;
+  const contextText =
+    typeof payload.contextText === "string"
+      ? payload.contextText.slice(0, 12000)
+      : "";
+  const clientRequestId =
+    typeof payload.clientRequestId === "string" && payload.clientRequestId
+      ? payload.clientRequestId.slice(0, 100)
+      : null;
+  const contextLength =
+    Number.isFinite(payload.contextLength) && payload.contextLength >= 512
+      ? Math.min(32768, Math.round(payload.contextLength))
+      : undefined;
+  const maxTokens =
+    Number.isFinite(payload.maxTokens) && payload.maxTokens >= 32
+      ? Math.min(4096, Math.round(payload.maxTokens))
+      : undefined;
+  return ai.sendChat(
+    {
+      conversationId,
+      prompt,
+      mode,
+      model,
+      contextText,
+      clientRequestId,
+      ephemeral: payload.ephemeral === true,
+      contextLength,
+      maxTokens,
+    },
+    (evt) => sendWorkspace("aiStream", evt),
+  );
+});
+setupHandler("aiChatCancel", () => ({
+  cancelled: ai ? ai.cancelInference() : false,
+}));
+setupHandler("aiListConversations", () =>
+  ai && !ai.store?.closed ? ai.listConversations() : [],
+);
+setupHandler("aiCreateConversation", (_, opts) => {
+  if (!ai || ai.store?.closed) return null;
+  const validModes = ["home", "conversation", "computer", "study", "developer"];
+  return ai.createConversation({
+    title:
+      typeof opts?.title === "string" && opts.title.trim()
+        ? opts.title.trim()
+        : "New conversation",
+    mode: validModes.includes(opts?.mode) ? opts.mode : "home",
+  });
+});
+setupHandler("aiGetConversation", (_, id) => {
+  if (!ai || ai.store?.closed || typeof id !== "string" || !id) return null;
+  return ai.getConversation(id);
+});
+setupHandler("aiDeleteConversation", (_, id) => {
+  if (!ai || typeof id !== "string" || !id) {
+    throw Error("Invalid conversation identifier.");
+  }
+  return ai.deleteConversation(id);
+});
+setupHandler("aiListMemories", (_, scope) => {
+  if (!ai) return [];
+  const valid = ["global", "study", "developer"];
+  return ai.listMemories(valid.includes(scope) ? scope : null);
+});
+setupHandler("aiSaveMemory", (_, payload) => {
+  if (!ai) throw Error("AI coordinator is not initialized.");
+  if (!payload || typeof payload !== "object") {
+    throw Error("Invalid memory entry.");
+  }
+  const valid = ["global", "study", "developer"];
+  return ai.saveApprovedMemory({
+    scope: valid.includes(payload.scope) ? payload.scope : "global",
+    content: typeof payload.content === "string" ? payload.content : "",
+    sourceConvId:
+      typeof payload.sourceConvId === "string" ? payload.sourceConvId : null,
+    approved: payload.approved === true,
+  });
+});
+setupHandler("aiDeleteMemory", (_, id) => {
+  if (!ai || typeof id !== "string" || !id) {
+    throw Error("Invalid memory entry identifier.");
+  }
+  return ai.deleteMemory(id);
+});
+setupHandler("decisionModels", (event, value) => {
+  if (
+    !decisionCoordinator ||
+    event.sender !== workspace?.webContents ||
+    event.senderFrame !== workspace?.webContents.mainFrame
+  )
+    throw Error("Decision model settings are only available in the workspace.");
+  if (value === undefined) return decisionCoordinator.getSettings();
+  if (agent?.isRunning())
+    throw Error("Stop the current task before changing decision models.");
+  return decisionCoordinator.saveSettings(value);
+});
+setupHandler("agentClassify", (_, goal) => {
+  if (typeof goal !== "string") return { intent: "information" };
+  return { intent: classifyIntent(goal) };
+});
+setupHandler("agentStatus", () =>
+  agent ? agent.getSnapshot() : { current: null, history: [] },
+);
+setupHandler("agentPause", () => ({ paused: agent ? agent.pause() : false }));
+setupHandler("agentResume", () => ({
+  resumed: agent ? agent.resume() : false,
+}));
+setupHandler("agentStop", (_, reason) => ({
+  stopped: agent
+    ? agent.stop(
+        typeof reason === "string" && reason ? reason : "Stopped by user",
+      )
+    : false,
+}));
+setupHandler("agentApprove", (event, decision, token) => ({
+  resolved:
+    agent &&
+    workspace &&
+    !workspace.isDestroyed() &&
+    event.sender === workspace.webContents &&
+    event.senderFrame === workspace.webContents.mainFrame
+      ? agent.resolveApproval(decision === true, token)
+      : false,
+}));
+setupHandler("agentRunTask", async (_, payload) => {
+  if (!agent || !ai) throw Error("Agent orchestration is not initialized.");
+  if (!payload || typeof payload !== "object") {
+    throw Error("Invalid task payload.");
+  }
+  const goal = typeof payload.goal === "string" ? payload.goal.trim() : "";
+  if (!goal || goal.length > 4000) {
+    throw Error("Task instruction must be 1 to 4000 characters.");
+  }
+  const ephemeral = payload.ephemeral === true;
+  let conversationId =
+    typeof payload.conversationId === "string" && payload.conversationId
+      ? payload.conversationId
+      : null;
+
+  let assistantMsgId = null;
+  if (!ephemeral && !ai.store.closed) {
+    let conv = conversationId ? ai.store.getConversation(conversationId) : null;
+    if (!conv) {
+      conv = ai.store.createConversation({
+        title: goal.slice(0, 64),
+        mode: "computer",
+        modelName: modelSettings(config, providerEnv).ollama || null,
+      });
+    }
+    conversationId = conv.id;
+    ai.store.addMessage({
+      conversationId,
+      role: "user",
+      content: goal,
+      modelName: "agent",
+      status: "complete",
+    });
+    if (conv.messages.length === 0 && conv.title === "New conversation") {
+      ai.store.updateConversationTitle(conversationId, goal.slice(0, 64));
+    }
+    const placeholder = ai.store.addMessage({
+      conversationId,
+      role: "assistant",
+      content: "Planning desktop task…",
+      modelName: modelSettings(config, providerEnv).ollama || "agent",
+      status: "streaming",
+    });
+    assistantMsgId = placeholder.id;
+  }
+
+  try {
+    const res = await agent.runTask(goal, {
+      conversationId,
+      planApproved: payload.planApproved !== false,
+      forceLlm: payload.forceLlm === true,
+    });
+    if (assistantMsgId && !ai.store.closed) {
+      ai.store.updateMessage(assistantMsgId, {
+        content: res.summary,
+        status:
+          res.status === "STOPPED"
+            ? "cancelled"
+            : res.status === "BLOCKED"
+              ? "error"
+              : "complete",
+      });
+    }
+    return { ...res, conversationId, messageId: assistantMsgId };
+  } catch (err) {
+    if (assistantMsgId && !ai.store.closed) {
+      ai.store.updateMessage(assistantMsgId, {
+        content: err.message,
+        status: "error",
+      });
+    }
+    throw err;
+  }
+});
+function formatBytes(bytes) {
+  if (bytes < 1024) return bytes + " B";
+  if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + " KB";
+  if (bytes < 1024 * 1024 * 1024)
+    return (bytes / (1024 * 1024)).toFixed(1) + " MB";
+  return (bytes / (1024 * 1024 * 1024)).toFixed(2) + " GB";
+}
+function dirBytes(dir, depth = 0) {
+  if (depth > 3) return 0;
+  let total = 0;
+  try {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isFile()) total += fs.statSync(full).size;
+      else if (entry.isDirectory()) total += dirBytes(full, depth + 1);
+    }
+  } catch {}
+  return total;
+}
+setupHandler("storageInfo", () => {
+  if (ai) {
+    const info = ai.getStorageInfo();
+    return {
+      path: info.userDataPath,
+      sizeLabel: formatBytes(info.userDataBytes),
+      userDataBytes: info.userDataBytes,
+      database: {
+        ...info.database,
+        sizeLabel: formatBytes(info.database.dbBytes),
+      },
+      ollamaModels: {
+        ...info.ollamaModels,
+        sizeLabel: formatBytes(info.ollamaModels.sizeBytes),
+      },
+    };
+  }
+  const userDir = app.getPath("userData");
+  return { path: userDir, sizeLabel: formatBytes(dirBytes(userDir)) };
+});
+setupHandler("capturePreview", async () => {
+  const sources = await desktopCapturer.getSources({
+    types: ["screen"],
+    thumbnailSize: { width: 1280, height: 800 },
+  });
+  const video =
+    sources.find((s) => s.display_id === String(primary().id)) || sources[0];
+  if (!video || video.thumbnail.isEmpty()) return null;
+  const { width, height } = video.thumbnail.getSize();
+  return { dataUrl: video.thumbnail.toDataURL(), width, height };
+});
+setupHandler("selectDocument", async () => {
+  const parent = workspace && !workspace.isDestroyed() ? workspace : undefined;
+  const res = await dialog.showOpenDialog(parent, {
+    properties: ["openFile"],
+    filters: [
+      {
+        name: "Study Documents",
+        extensions: ["pdf", "pptx", "docx", "txt", "md"],
+      },
+    ],
+  });
+  if (res.canceled || !res.filePaths[0]) return null;
+  const filePath = res.filePaths[0];
+  const stat = fs.statSync(filePath);
+  const ext = path.extname(filePath).slice(1).toLowerCase();
+  let previewText = "";
+  if (["txt", "md"].includes(ext) && stat.size <= 65536) {
+    previewText = fs.readFileSync(filePath, "utf8").slice(0, 4000);
+  }
+  return {
+    name: path.basename(filePath),
+    path: filePath,
+    ext,
+    sizeLabel: formatBytes(stat.size),
+    previewText,
+  };
+});
+setupHandler("selectProjectFolder", async () => {
+  const parent = workspace && !workspace.isDestroyed() ? workspace : undefined;
+  const res = await dialog.showOpenDialog(parent, {
+    properties: ["openDirectory"],
+  });
+  if (res.canceled || !res.filePaths[0]) return null;
+  const folderPath = res.filePaths[0];
+  activeProjectFolder = folderPath;
+  let branch = "";
+  try {
+    const head = fs
+      .readFileSync(path.join(folderPath, ".git", "HEAD"), "utf8")
+      .trim();
+    if (head.startsWith("ref: refs/heads/")) branch = head.slice(16);
+    else branch = head.slice(0, 7);
+  } catch {}
+  return { name: path.basename(folderPath), path: folderPath, branch };
+});
+setupHandler("selectCodeFile", async () => {
+  const parent = workspace && !workspace.isDestroyed() ? workspace : undefined;
+  const res = await dialog.showOpenDialog(parent, {
+    properties: ["openFile"],
+  });
+  if (res.canceled || !res.filePaths[0]) return null;
+  const filePath = res.filePaths[0];
+  const stat = fs.statSync(filePath);
+  if (stat.size > 256 * 1024)
+    return {
+      name: path.basename(filePath),
+      lineCount: 1,
+      lines: ["// File exceeds 256 KB preview limit."],
+    };
+  const lines = fs.readFileSync(filePath, "utf8").split(/\r?\n/).slice(0, 400);
+  return { name: path.basename(filePath), lineCount: lines.length, lines };
 });
 ipcMain.on("hide", () => {
   stop();
@@ -1179,11 +1739,18 @@ ipcMain.handle("voice", async (_, automatic = false) => {
     }
   }
   voice = true;
+  ui("voiceSession", { session: liveSession });
   ui("busy", false);
+  if (workspace && !workspace.isDestroyed())
+    workspace.webContents.send("workspace", "voiceState", true);
   tray.setToolTip(listeningTip());
   watchEscape();
   status(tr("Listening…"));
-  return { capture: !compositor, rate: client.rate || 24000 };
+  return {
+    capture: !compositor,
+    rate: client.rate || 24000,
+    session: liveSession,
+  };
 });
 // Prepare the local CLI during typing. No microphone, frames or prompt are sent.
 ipcMain.on("warm", () => {
@@ -1256,7 +1823,7 @@ async function waylandCommand(event, input) {
       else mark(step);
     } else {
       if (previous?.error) throw previous.error;
-      if (!previous) throw Error("Focus a window before opening Opensky.");
+      if (!previous) throw Error("Focus a window before opening VEX.");
       await wayland.send(step, previous, guard.signal, () => {
         if (!bar.isFocused() || !previous)
           throw Error("Paused · The target changed. Ask again.");
@@ -1288,8 +1855,82 @@ async function waitInputRelease(token) {
       ),
   });
 }
+async function runReadOnlyWorkflow(input, token) {
+  if (
+    !agent ||
+    readOnlyWorkflowRunning ||
+    guard.access.observing ||
+    agent.isRunning() ||
+    executing !== undefined ||
+    busy ||
+    voice ||
+    reviewing()
+  )
+    throw Error(
+      "Blocked: another desktop operation is active or the controller is unavailable.",
+    );
+  readOnlyWorkflowRunning = true;
+  try {
+    return await workflow(input, {
+      directory: app.getPath("userData"),
+      readOnlyRun: async (plan) => {
+        bar.hide();
+        const display = displayIdentity(primary());
+        const checkAdmission = () => {
+          if (
+            token !== epoch ||
+            display !== displayIdentity(primary()) ||
+            bar.isFocused() ||
+            driver.typing()
+          )
+            throw Error(
+              "Blocked: you took control or the observation scope changed.",
+            );
+        };
+        return withWorkflowCursor(cursor, checkAdmission, async (origin) => {
+          const result = await agent.runTask(input, {
+            readOnlyWorkflow: {
+              plan,
+              checkAdmission,
+              read: (signal) => guard.map(signal),
+              matches: (target, signal) =>
+                guard.access.observe("matches", target, signal),
+              check: async () => {
+                checkAdmission();
+                const point = await cursor();
+                checkAdmission();
+                if (
+                  movedDuringAction(pointerMode(config.pointerMode), origin, point)
+                )
+                  throw Error(
+                    "Blocked: you took control or the observation scope changed.",
+                  );
+              },
+            },
+          });
+          return result.summary;
+        });
+      },
+    });
+  } finally {
+    readOnlyWorkflowRunning = false;
+  }
+}
 ipcMain.on("command", async (event, input) => {
   if (!input.trim()) return;
+  if (!waylandOnly && isWorkflowRun(input)) {
+    if (event.sender !== bar?.webContents) return;
+    const token = epoch;
+    const revision = statusRevision;
+    await publishWorkflowStatus(
+      () => runReadOnlyWorkflow(input, token),
+      () => token === epoch && revision === statusRevision,
+      status,
+    );
+    return;
+  }
+  if (readOnlyWorkflowRunning || guard.access.observing)
+    return status("Blocked: a read-only workflow observation is active.");
   if (waylandOnly) return waylandCommand(event, input);
   const command = numberCommand(input, numbers.active, config.language);
   if (command === undefined) numbers.clear();
@@ -1299,7 +1940,8 @@ ipcMain.on("command", async (event, input) => {
       : { action: "numbers", command };
   const target = !step && pointTarget(input, config.language);
   const saved = isWorkflow(input);
-  if (!saved && !step && !configured() && !target) {
+  const offlineSkill = isSkillCommand(input);
+  if (!offlineSkill && !saved && !step && !configured() && !target) {
     ui("setup", input);
     return;
   }
@@ -1323,7 +1965,11 @@ ipcMain.on("command", async (event, input) => {
       if (token !== epoch) return;
     }
 
-    if (saved) {
+    if (offlineSkill) {
+      if (!agent) throw Error("Blocked: skill controller unavailable.");
+      const result = await agent.runTask(input);
+      if (token === epoch) finish(result.summary);
+    } else if (saved) {
       await delay(35);
       if (token !== epoch) return;
       const { signal } = guard;
@@ -1354,6 +2000,20 @@ ipcMain.on("command", async (event, input) => {
         finish(tr("Couldn’t match a control in the active window."));
         ui("setup", input);
         return;
+      }
+      if (ai && provider() === "ollama") {
+        const memCheck = await ai.memoryBudget.canInfer({ forceSample: false });
+        if (!memCheck.allowed) {
+          stop(memCheck.reason);
+          return;
+        }
+        ai.lifecycle.touchActivity();
+        if (agent && classifyIntent(input) === "desktop_task") {
+          const agentRes = await agent.runTask(input, { planApproved: true });
+          guard.reset(numbers.active);
+          if (token === epoch) finish(agentRes.summary || tr("Done"));
+          return;
+        }
       }
       const client = connect();
       const request = client.ask(input);
@@ -1392,6 +2052,8 @@ function windowFor(file, options) {
   return win;
 }
 function cleanup() {
+  agent?.stop("Closing");
+  releaseNativeInput();
   numbers.clear();
   guard.reset();
   epoch++;
@@ -1402,10 +2064,10 @@ function cleanup() {
   clearTimeout(escapeTimer);
   clearTimeout(clearMarks);
   updates.schedule(false);
+  browserCdp?.close().catch(() => {});
   driver.close?.();
   closeLabelWorker();
-  live?.close();
-  live = null;
+  closeLiveSession();
   auth?.close();
   auth = null;
 }
@@ -1424,7 +2086,7 @@ if (relaunch) {
 else
   app.whenReady().then(() => {
     startedAtLogin = login.launchedAtLogin();
-    locale = language(app.getPreferredSystemLanguages()[0] || app.getLocale());
+    locale = "en";
     configPath = path.join(app.getPath("userData"), "preferences.json");
     if (driver.gnome) {
       const file = path.join(app.getPath("userData"), "gnome-session");
@@ -1452,12 +2114,341 @@ else
         console.warn("Could not read preferences. Using defaults.");
       }
     }
+    locale = language(config.language);
+    if (!waylandOnly) {
+      browserCdp = new BrowserCDPBackend({
+        profileDir: path.join(app.getPath("userData"), "vex-browser-profile"),
+      });
+      ai = new AICoordinator({
+        userDataDir: app.getPath("userData"),
+        getAppMetrics: () => app.getAppMetrics(),
+        getExtraPids: () =>
+          browserCdp?.getOwnedPid() ? [browserCdp.getOwnedPid()] : [],
+        getConfiguredModel: () => modelSettings(config, providerEnv).ollama,
+        getPreferences: () => config.preferences || "",
+        getLanguage: () => config.language || "auto",
+      });
+      ai.on("modelState", (state) => sendWorkspace("aiModelState", state));
+      ai.on("memoryWarning", (snap) =>
+        sendWorkspace("aiMemoryAlert", { level: "warning", ...snap }),
+      );
+      ai.on("memoryBlocked", (snap) =>
+        sendWorkspace("aiMemoryAlert", { level: "blocked", ...snap }),
+      );
+      ai.init().catch(() => {});
+
+      const getFrontmostApp = async () => {
+        if (process.platform === "win32")
+          return (await guard.access.run("focus"))?.application || "";
+        if (!mac) return "";
+        try {
+          const { stdout } = await promisify(execFile)(
+            "osascript",
+            [
+              "-e",
+              'tell application "System Events" to get name of first application process whose frontmost is true',
+            ],
+            { timeout: 600 },
+          );
+          return stdout.trim();
+        } catch {
+          return "";
+        }
+      };
+
+      const captureDesktopFrame = async () => {
+        const display = primary();
+        const area = display.bounds;
+        const thumbnailSize = captureSize(
+          area.width,
+          area.height,
+          display.scaleFactor || 1,
+        );
+        const sources = await desktopCapturer.getSources({
+          types: ["screen"],
+          thumbnailSize,
+        });
+        const video = displaySource(sources, display, primary());
+        if (!video || video.thumbnail.isEmpty()) return "";
+        const dataUrl = video.thumbnail.toDataURL();
+        const sz = video.thumbnail.getSize();
+        sendWorkspace("agentPreviewFrame", {
+          dataUrl,
+          width: sz.width,
+          height: sz.height,
+        });
+        return dataUrl;
+      };
+
+      const cropWindowFromControls = async (frame, controls) => {
+        const img = nativeImage.createFromDataURL(frame);
+        const { width, height } = img.getSize();
+        if (!width || !height || !controls?.length) return null;
+        const area = guard.bounds();
+        if (!area) return null;
+        const scaleX = width / Math.max(1, area.width);
+        const scaleY = height / Math.max(1, area.height);
+        const minX = Math.min(...controls.map((c) => (c.x - area.x) * scaleX));
+        const minY = Math.min(...controls.map((c) => (c.y - area.y) * scaleY));
+        const maxX = Math.max(
+          ...controls.map((c) => (c.x - area.x + c.width) * scaleX),
+        );
+        const maxY = Math.max(
+          ...controls.map((c) => (c.y - area.y + c.height) * scaleY),
+        );
+        const x = Math.max(0, Math.round(minX - 20 * scaleX));
+        const y = Math.max(0, Math.round(minY - 140 * scaleY));
+        const w = Math.min(
+          width - x,
+          Math.max(120, Math.round(maxX - minX + 40 * scaleX)),
+        );
+        const h = Math.min(
+          height - y,
+          Math.max(120, Math.round(maxY - minY + 160 * scaleY)),
+        );
+        if (w <= 0 || h <= 0) return null;
+        return (
+          "data:image/jpeg;base64," +
+          img.crop({ x, y, width: w, height: h }).toJPEG(88).toString("base64")
+        );
+      };
+
+      const observer = new AgentObserver({
+        captureFrame: captureDesktopFrame,
+        cropWindowFromControls,
+        readAccessibility: (opts = {}) => guard.access.run("snapshot", opts),
+        readOcr: (frame, signal) => readWords(frame, signal),
+        inference: ai.inference,
+        getModel: () => modelSettings(config, providerEnv).ollama,
+        getBounds: () => guard.bounds(),
+        getFrontmostApp,
+      });
+
+      const planner = new AgentPlanner({
+        inference: ai.inference,
+        getModel: () => modelSettings(config, providerEnv).ollama,
+        getActiveProjectPath: () =>
+          activeProjectFolder ||
+          (!app.isPackaged ? path.resolve(__dirname, "..") : null),
+      });
+
+      const readNativeFocus = (signal, pointer) =>
+        guard.access.run("focus", { signal, pointer });
+      const desktopStepRunner = async (step, opts = {}) => {
+        opts.signal?.throwIfAborted();
+        if (bar && !bar.isDestroyed() && bar.isFocused()) visibility?.park();
+        guard.reset(true);
+        const abort = () => cancel();
+        opts.signal?.addEventListener("abort", abort, { once: true });
+        try {
+          opts.signal?.throwIfAborted();
+          const requireControl = ["type", "press"].includes(step.action);
+          const bounded = guard.access.supports("focus");
+          if (mac && !systemPreferences.isTrustedAccessibilityClient(false))
+            throw Error("Allow Accessibility in Settings to control apps.");
+          if (
+            mac &&
+            step.action.includes("click") &&
+            systemPreferences.getMediaAccessStatus("screen") !== "granted"
+          )
+            throw Error(
+              "Blocked: allow Screen Recording in macOS Settings to review the click.",
+            );
+          const expected =
+            opts.nativeFocus ||
+            (bounded && (await readNativeFocus(opts.signal)));
+          const verifyFocus =
+            bounded &&
+            focusGuard({
+              expected,
+              read: async (signal) => {
+                if (step.action !== "scroll") return readNativeFocus(signal);
+                const point = screen.getCursorScreenPoint();
+                const focus = await readNativeFocus(
+                  signal,
+                  mac ? point : screen.dipToScreenPoint(point),
+                );
+                const current = screen.getCursorScreenPoint();
+                return point.x === current.x && point.y === current.y
+                  ? focus
+                  : null;
+              },
+              display: displayIdentity(primary()),
+              getDisplay: () => displayIdentity(primary()),
+              requireControl,
+              signal: opts.signal,
+            });
+          if (
+            bounded &&
+            (!expected ||
+              (requireControl && !expected.control) ||
+              (step.action === "type" && !expected.editable))
+          )
+            throw Error("Blocked: native focus is unavailable or ineligible.");
+          if (
+            bounded &&
+            opts.expectedApp &&
+            !/^default browser$/i.test(opts.expectedApp)
+          ) {
+            const appName = expected.application || (await getFrontmostApp());
+            const normalize = (value) =>
+              String(value)
+                .toLowerCase()
+                .replace(/[^a-z0-9]/g, "");
+            const wanted = normalize(opts.expectedApp);
+            const names = {
+              calculator: ["calculatorapp", "calc"],
+              bravebrowser: ["brave"],
+              microsoftedge: ["msedge"],
+              googlechrome: ["chrome"],
+              notes: ["notepad"],
+              textedit: ["notepad"],
+              visualstudiocode: ["code"],
+              word: ["winword"],
+            };
+            if (
+              normalize(appName) !== wanted &&
+              !names[wanted]?.includes(normalize(appName))
+            )
+              throw Error(
+                "Blocked: the foreground application does not match the requested application.",
+              );
+          }
+          if (opts.nativeItem) {
+            await guard.select(opts.nativeItem);
+          } else if (step.action.includes("click")) {
+            const frame = await guard.read().catch(() => null);
+            if (!frame)
+              throw Error("Blocked: current screen capture is unavailable.");
+            await guard.observe(frame, false);
+          }
+          opts.signal?.throwIfAborted();
+          return await act([step], false, {
+            requireReview: !!opts.requireReview,
+            bypassRoutineReview: !!opts.approvedByPlan && !opts.requireReview,
+            verifyFocus: verifyFocus || undefined,
+          });
+        } finally {
+          opts.signal?.removeEventListener("abort", abort);
+          if (agent?.isRunning() && !opts.signal?.aborted) arm();
+        }
+      };
+
+      const capabilities = new CapabilityRouter({
+        browserCdp,
+        observer,
+        getControlMap: () => guard.map(),
+        runDesktopStep: desktopStepRunner,
+        readAccessibility: (opts = {}) => guard.access.run("snapshot", opts),
+        getBounds: () => guard.bounds(),
+        getFrontmostApp,
+      });
+
+      const executor = new AgentExecutor({
+        runDesktopStep: desktopStepRunner,
+        getControlMap: () => guard.map(),
+        observer,
+        browserCdp,
+        capabilities,
+        openPath: (targetPath) => shell.openPath(targetPath),
+        readNativeFocus: guard.access.supports("focus")
+          ? readNativeFocus
+          : null,
+        launchDefaultUrl: (url, signal) => {
+          signal?.throwIfAborted();
+          return shell.openExternal(url);
+        },
+        launchNativeApp: (name, signal) => {
+          signal?.throwIfAborted();
+          const key =
+            { "microsoft edge": "edge", "visual studio code": "vscode" }[
+              name.toLowerCase()
+            ] || name.toLowerCase();
+          if (windowsApps.includes(key)) return openWindowsApp(key);
+          const systemApps = {
+            calculator: "calc.exe",
+            notes: "notepad.exe",
+            textedit: "notepad.exe",
+            notepad: "notepad.exe",
+          };
+          if (
+            !Object.hasOwn(systemApps, key) ||
+            !path.win32.isAbsolute(process.env.SystemRoot || "")
+          )
+            throw Error(
+              "Blocked: this Windows application is unavailable through the launcher.",
+            );
+          return promisify(execFile)(
+            path.win32.join(
+              process.env.SystemRoot,
+              "System32",
+              systemApps[key],
+            ),
+            [],
+            { signal, timeout: 8000 },
+          );
+        },
+        getExtraAllowedRoots: () =>
+          [
+            activeProjectFolder,
+            !app.isPackaged ? path.resolve(__dirname, "..") : null,
+          ].filter(Boolean),
+      });
+
+      decisionCoordinator = new DecisionCoordinator({
+        store: ai.store,
+        inference: ai.inference,
+        ollamaClient: ai.ollamaClient,
+        makePlanner: ({ inference, model }) =>
+          new AgentPlanner({
+            inference,
+            getModel: () => model,
+            managed: true,
+            getActiveProjectPath: () =>
+              activeProjectFolder ||
+              (!app.isPackaged ? path.resolve(__dirname, "..") : null),
+          }),
+      });
+      agent = new AgentController({
+        planner,
+        decisionCoordinator,
+        executor,
+        store: ai.store,
+        memoryBudget: ai.memoryBudget,
+        checkAdmission: () => {
+          if (guard.access.observing)
+            throw Error("Blocked: a read-only workflow observation is still active.");
+        },
+        onWatchEscape: () => {
+          workspaceWasVisible = Boolean(
+            workspace && !workspace.isDestroyed() && workspace.isVisible(),
+          );
+          if (workspaceWasVisible) workspace.hide();
+          watchEscape();
+          if (!globalShortcut.isRegistered("Escape"))
+            throw Error("Blocked: Escape unavailable");
+          arm();
+        },
+        onClearEscape: () => {
+          disarm();
+          if (!busy && !voice && !numbers.active) {
+            globalShortcut.unregister("Escape");
+          }
+          if (workspaceWasVisible && workspace && !workspace.isDestroyed()) {
+            workspaceWasVisible = false;
+            workspace.showInactive();
+          }
+        },
+      });
+      agent.on("update", (snap) => sendWorkspace("agentUpdate", snap));
+    }
     session.defaultSession.setDisplayMediaRequestHandler(
       async (req, callback) => {
         if (waylandOnly || req.frame !== bar.webContents.mainFrame)
           return callback({});
         const token = epoch;
         const selected = driver.gnome && driver.portal.bounds;
+        const display = primary();
         if (driver.gnome && !selected) return callback({});
         try {
           const sources = await desktopCapturer.getSources({
@@ -1471,9 +2462,10 @@ else
               portalSource(sources, screen.getAllDisplays(), selected);
             return callback(source ? { video: source } : {});
           }
-          const video =
-            sources.find((s) => s.display_id === String(primary().id)) ||
-            (sources.length === 1 ? sources[0] : null);
+          const video = linux
+            ? sources.find((s) => s.display_id === String(primary().id)) ||
+              (sources.length === 1 ? sources[0] : null)
+            : displaySource(sources, display, primary());
           callback(video ? { video } : {});
         } catch {
           callback({});
@@ -1499,6 +2491,41 @@ else
         previous = undefined;
       });
     bar.setBounds(layout.place(primary().workArea, null, compact.height));
+    if (!smokeRun && !waylandOnly) {
+      const area = primary().workArea;
+      workspace = new BrowserWindow({
+        width: Math.min(1440, area.width),
+        height: Math.min(900, area.height),
+        minWidth: 960,
+        minHeight: 640,
+        show: false,
+        backgroundColor: "#131316",
+        title: "VEX",
+        ...(mac
+          ? {
+              titleBarStyle: "hiddenInset",
+              trafficLightPosition: { x: 16, y: 14 },
+            }
+          : {}),
+        webPreferences: {
+          preload: path.join(__dirname, "preload.js"),
+          sandbox: true,
+          contextIsolation: true,
+        },
+      });
+      workspace.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+      workspace.webContents.on("will-navigate", (e) => e.preventDefault());
+      workspace.loadFile(path.join(__dirname, "workspace.html"));
+      workspace.on("close", (e) => {
+        if (!quitting) {
+          e.preventDefault();
+          workspace.hide();
+        }
+      });
+      workspace.once("ready-to-show", () => {
+        if (!startedAtLogin) workspace.show();
+      });
+    }
     if (process.platform === "win32")
       stopActiveWatch = watchActiveWindow(bar, () => {
         previous = driver.active();
@@ -1521,13 +2548,24 @@ else
             : tr("Tray only");
     tray = new Tray(
       nativeImage
-        .createFromPath(path.join(__dirname, "../assets/tray.png"))
+        .createFromPath(path.join(__dirname, "../assets/vex-tray.png"))
         .resize({ width: 18, height: 18 }),
     );
-    tray.setToolTip("Opensky");
+    tray.setToolTip("VEX");
     tray.setContextMenu(
       Menu.buildFromTemplate([
-        { label: tr("Show Opensky"), click: show },
+        ...(workspace
+          ? [
+              {
+                label: "Open VEX Workspace",
+                click: () => openWorkspaceWindow(),
+              },
+            ]
+          : []),
+        {
+          label: tr("Show Quick Bar"),
+          click: show,
+        },
         { label: tr("Stop"), click: () => stop() },
         {
           label: tr("Check for Updates…"),
@@ -1535,15 +2573,26 @@ else
           click: () => updates.check(),
         },
         { type: "separator" },
-        { label: tr("Quit Opensky"), click: () => app.quit() },
+        {
+          label: tr("Quit VEX"),
+          click: () => {
+            quitting = true;
+            app.quit();
+          },
+        },
       ]),
     );
-    tray.on("click", show);
+    tray.on("click", () => {
+      if (workspace && !workspace.isDestroyed()) openWorkspaceWindow();
+      else show();
+    });
     if (!waylandOnly) updates.schedule(config.automaticUpdates);
     // macOS activates the app on its first launch. That must not reveal a
-    // login start; a later Dock click still opens the bar.
+    // login start; a later Dock click opens the workspace or quick bar.
     app.on("activate", () => {
-      if (!startedAtLogin || barReady) show();
+      if (startedAtLogin && !barReady) return;
+      if (workspace && !workspace.isDestroyed()) openWorkspaceWindow();
+      else show();
     });
     app.on("second-instance", (_, argv, _cwd, data) => {
       if (argv.includes("--stop")) {
@@ -1552,29 +2601,56 @@ else
       } else if (
         !argv.includes(LOGIN_FLAG) &&
         Boolean(data?.waylandOnly) === waylandOnly
-      )
-        show();
+      ) {
+        if (workspace && !workspace.isDestroyed()) openWorkspaceWindow();
+        else show();
+      }
     });
     function displayChanged() {
       if (bar.isDestroyed()) return;
-      if (busy || reviewing() || numbers.active || numberedEpoch === epoch)
+      if (
+        busy ||
+        agent?.isRunning() ||
+        reviewing() ||
+        numbers.active ||
+        numberedEpoch === epoch
+      )
         stop(tr("Display changed. Ask again."));
       position();
     }
     screen.on("display-metrics-changed", displayChanged);
     screen.on("display-removed", displayChanged);
-    if (waylandOnly) screen.on("display-added", displayChanged);
+    screen.on("display-added", displayChanged);
     // A login launch waits in the tray; the shortcut and tray menu still work.
     bar.once("ready-to-show", () => {
       barReady = true;
-      if (!startedAtLogin) visibility.showOnReady(show, voice);
+      if (smokeRun && !startedAtLogin) visibility.showOnReady(show, voice);
     });
     bar.on("closed", () => {
-      cleanup();
-      app.quit();
+      if (smokeRun || !workspace || quitting) {
+        cleanup();
+        app.quit();
+      }
     });
   });
+app.on("before-quit", (event) => {
+  quitting = true;
+  if (ai && !aiClosed) {
+    event.preventDefault();
+    aiClosed = true;
+    Promise.race([
+      Promise.allSettled([
+        browserCdp?.close().catch(() => {}),
+        ai.shutdown().catch(() => {}),
+      ]),
+      delay(1200),
+    ]).finally(() => app.quit());
+  }
+});
 app.on("will-quit", () => {
   cleanup();
+  try {
+    ai?.store?.close();
+  } catch {}
   globalShortcut.unregisterAll();
 });

@@ -1,5 +1,5 @@
-// Look for white UI text on a colored surface. Runs in an isolated worker that
-// stays alive between requests. Never download the engine or model.
+// Look for high-contrast UI text. Runs in an isolated worker that stays alive
+// between requests. Never download the engine or model.
 const { parentPort } = require("node:worker_threads");
 const { readFileSync } = require("node:fs");
 const { dirname, join } = require("node:path");
@@ -34,9 +34,21 @@ function mask({ data, width: w, height: h }) {
         (sum[b + right] - sum[b + left] - sum[a + right] + sum[a + left]) /
         ((right - left) * (bottom - top));
       const i = y * w + x;
-      const ink = gray[i] > 194 && gray[i] > mean + 33 && mean < 165;
+      const lightInk = gray[i] > 194 && gray[i] > mean + 33 && mean < 165;
+      const darkInk = gray[i] < 200 && gray[i] < mean - 50 && mean > 135;
+      const ink = lightInk || darkInk;
       data.fill(ink ? 0 : 255, i * 4, i * 4 + 3);
     }
+  }
+}
+
+function documentMask({ data, width: w, height: h }) {
+  for (let i = 0; i < w * h; i++) {
+    const k = i * 4;
+    const lum = (data[k] + data[k + 1] * 6 + data[k + 2] * 3) / 10;
+    const stretched =
+      lum > 228 ? 255 : Math.max(0, Math.round((lum / 228) * 200));
+    data[k] = data[k + 1] = data[k + 2] = stretched;
   }
 }
 
@@ -106,8 +118,14 @@ async function run(job, get = getEngine) {
     return [];
   }
   let words = [];
+  const docMode = job.mode === "document";
   try {
-    mask(job);
+    if (docMode) {
+      documentMask(job);
+      instance.setVariable?.("tessedit_pageseg_mode", "3");
+    } else {
+      mask(job);
+    }
     instance.loadImage({
       data: job.data,
       width: job.width,
@@ -118,6 +136,11 @@ async function run(job, get = getEngine) {
     resetEngine();
     words = [];
   } finally {
+    if (docMode) {
+      try {
+        instance.setVariable?.("tessedit_pageseg_mode", "11");
+      } catch {}
+    }
     try {
       instance.clearImage?.();
     } catch {}
@@ -135,4 +158,4 @@ parentPort?.on("message", (job) => {
   queue = queue.then(() => handle(job)).catch(() => {});
 });
 
-module.exports = { run, handle, getEngine, resetEngine };
+module.exports = { run, handle, getEngine, resetEngine, mask, documentMask };

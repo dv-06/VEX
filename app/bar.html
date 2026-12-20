@@ -6,23 +6,25 @@
       http-equiv="Content-Security-Policy"
       content="default-src 'self'; media-src 'self' blob:; style-src 'self' 'unsafe-inline'"
     />
-    <title>Opensky</title>
+    <title>VEX Quick Bar</title>
     <link rel="stylesheet" href="style.css" />
   </head>
   <body>
     <main>
       <form id="command">
         <img
-          src="../assets/icon.svg"
+          class="orb-badge"
+          src="../assets/vex_orb_core.jpg"
           width="26"
-          alt="Opensky"
-          title="Drag to move Opensky"
+          height="26"
+          alt="VEX"
+          title="Drag to move VEX"
         />
         <div id="entry">
           <input
             id="prompt"
             dir="auto"
-            placeholder="Ask Opensky…"
+            placeholder="Ask VEX…"
             autocomplete="off"
             aria-label="Command"
           />
@@ -31,6 +33,17 @@
             ><span id="state" role="status"></span>
           </div>
         </div>
+        <button
+          type="button"
+          id="openWorkspace"
+          title="Open VEX Workspace"
+          aria-label="Open VEX Workspace"
+        >
+          <svg viewBox="0 0 24 24">
+            <rect x="3" y="4" width="18" height="16" rx="3" />
+            <path d="M9 4v16" />
+          </svg>
+        </button>
         <button type="button" id="gear" title="Settings" aria-label="Settings">
           <svg viewBox="0 0 24 24">
             <path d="M4 7h7m4 0h5M4 17h3m4 0h9" />
@@ -70,12 +83,18 @@
       </section>
       <form id="settings" hidden>
         <header>
-          <img src="../assets/icon.svg" width="36" alt="" />
+          <img
+            class="orb-badge"
+            src="../assets/vex_orb_core.jpg"
+            width="36"
+            height="36"
+            alt=""
+          />
           <div>
-            <strong id="title">Welcome to Opensky</strong
+            <strong id="title">Welcome to VEX</strong
             ><small id="subtitle">Set up your desktop assistant</small>
           </div>
-          <button type="button" id="quit">Quit Opensky</button>
+          <button type="button" id="quit">Quit VEX</button>
           <button type="button" id="back" aria-label="Close settings">×</button>
         </header>
         <nav id="settingsTabs">
@@ -261,22 +280,22 @@
         </section>
         <section id="optionsPage" hidden>
           <div class="row">
-            <label>Show Opensky</label><kbd id="shortcut"></kbd>
+            <label>Show VEX</label><kbd id="shortcut"></kbd>
           </div>
           <label class="row" for="startAtLogin"
-            >Start Opensky at login<input
+            >Start VEX at login<input
               type="checkbox"
               id="startAtLogin"
               aria-describedby="loginHint"
           /></label>
           <p id="loginHint">
             Opens quietly in the tray with the shortcut ready. The microphone
-            and screen stay off until you ask. Quit closes Opensky until the
-            next login or launch.
+            and screen stay off until you ask. Quit closes VEX until the next
+            login or launch.
           </p>
           <p id="loginUnavailable" hidden>
             Available in the installed app. Use an OS launcher shortcut to open
-            Opensky from a closed state.
+            VEX from a closed state.
           </p>
           <p id="loginError" role="alert" hidden></p>
           <label class="row" for="pointerMode">
@@ -288,12 +307,12 @@
             </select>
           </label>
           <p id="pointerHint">
-            Choose Controller for stick drift. Larger movements still pause
-            Opensky. Changes apply immediately.
+            Choose Controller for stick drift. Larger movements still pause VEX.
+            Changes apply immediately.
           </p>
           <div class="permission">
             <div>
-              <strong id="appVersion">Opensky</strong>
+              <strong id="appVersion">VEX</strong>
               <p id="updateStatus" aria-live="polite">Updates from GitHub</p>
             </div>
             <button type="button" id="checkUpdates">Check for Updates</button>
@@ -311,9 +330,9 @@
                 aria-describedby="controlHint"
             /></label>
             <p id="controlHint">
-              Opensky checks targets locally. This also sends active window
-              labels and positions with screen requests. Labels may include
-              private text you can’t see.
+              VEX checks targets locally. This also sends active window labels
+              and positions with screen requests. Labels may include private
+              text you can’t see.
             </p>
           </div>
           <label class="row" for="reviewMode"
@@ -335,15 +354,15 @@
             id="preferences"
             dir="auto"
             maxlength="3000"
-            placeholder="How should Opensky work with you?"
+            placeholder="How should VEX work with you?"
             rows="3"
           ></textarea>
           <label class="row"
             >Slower mouse movement <input type="checkbox" id="slow"
           /></label>
           <p>
-            While working, Opensky moves to the tray. Use the shortcut to bring
-            it back, or choose Stop from the tray.
+            While working, VEX moves to the tray. Use the shortcut to bring it
+            back, or choose Stop from the tray.
           </p>
           <details>
             <summary>Local commands & shortcuts</summary>

@@ -1,6 +1,6 @@
 const fs = require("node:fs");
 const path = require("node:path");
-const { randomUUID } = require("node:crypto");
+const { createHash, randomUUID } = require("node:crypto");
 const { setTimeout: delay } = require("node:timers/promises");
 const {
   local,
@@ -15,6 +15,77 @@ const { findLabel, hit } = require("./controls/map");
 const request = (text) => withoutCommandPrefix(text.trim());
 const isWorkflow = (text) =>
   /^(?:(?:run|save|delete)\s+workflow|list\s+workflows)\b/i.test(request(text));
+
+const isWorkflowRun = (text) => /^run\s+workflow\b/i.test(request(text));
+
+function assertReadOnlyWorkflow(plan) {
+  if (
+    plan?.version !== 1 ||
+    !Array.isArray(plan.steps) ||
+    !plan.steps.length ||
+    plan.steps.length > maxSteps ||
+    plan.steps.some(({ action, args }) =>
+      action === "wait"
+        ? Object.keys(args).length !== 0
+        : !["wait for", "expect"].includes(action) ||
+          Object.keys(args).length !== 1 ||
+          typeof args.text !== "string" ||
+          !args.text.trim() ||
+          args.text.length > 96,
+    )
+  )
+    throw Error(
+      "Blocked: Quick Bar workflows support only wait, wait for, and expect.",
+    );
+}
+
+async function withWorkflowCursor(readCursor, checkAdmission, run) {
+  checkAdmission();
+  const cursor = await readCursor();
+  checkAdmission();
+  return run(cursor);
+}
+
+async function publishWorkflowStatus(run, isCurrent, publish) {
+  let message;
+  try {
+    message = await run();
+  } catch (error) {
+    message = error.message;
+  }
+  if (isCurrent()) publish(message);
+}
+
+async function verifyWorkflowStep(
+  step,
+  { read, matches, check, signal, scope },
+) {
+  if (step.action === "wait") {
+    await pause(400, signal, check);
+    return "Wait elapsed";
+  }
+  for (;;) {
+    await check();
+    const items = await read(signal);
+    await check();
+    if (
+      !Array.isArray(items) ||
+      (scope.window &&
+        items.some((item) => item.target?.window !== scope.window))
+    )
+      return null;
+    const item = findLabel(items, { label: step.args.text });
+    if (item?.target?.window) {
+      const valid = await matches(item.target, signal);
+      await check();
+      if (!valid) return null;
+      scope.window ??= item.target.window;
+      return "Observed expected control";
+    }
+    if (step.action === "expect") return null;
+    await pause(150, signal, check);
+  }
+}
 
 function json(text) {
   try {
@@ -88,6 +159,31 @@ function bind({ steps, fields }, argument, single) {
       throw Error("Expected a control name up to 96 characters.");
     return step;
   });
+}
+
+function compileWorkflowPlan(name, lines, argument, single) {
+  if (typeof name !== "string" || !/^[a-z][a-z0-9-]{0,47}$/.test(name))
+    throw Error("Invalid normalized workflow name.");
+  return buildWorkflowPlan(name, lines, bind(compile(lines), argument, single));
+}
+
+function buildWorkflowPlan(name, lines, bound) {
+  const definitionDigest = createHash("sha256")
+    .update(JSON.stringify([name, lines]))
+    .digest("hex");
+  return {
+    version: 1,
+    sourceVersion: 0,
+    parserVersion: 1,
+    adapterVersion: 1,
+    name,
+    definitionDigest,
+    steps: bound.map(({ action, ...args }, index) => ({
+      id: definitionDigest + ":" + (index + 1),
+      action,
+      args,
+    })),
+  };
 }
 
 function save(file, workflows) {
@@ -227,7 +323,23 @@ async function workflow(text, options) {
     save(file, workflows);
     return "Deleted " + name;
   }
-  return replay(bind(compile(workflows[name]), argument, single), options);
+  const lines = workflows[name];
+  const bound = bind(compile(lines), argument, single);
+  const plan = buildWorkflowPlan(name, lines, bound);
+  if (options.readOnlyRun) {
+    assertReadOnlyWorkflow(plan);
+    return options.readOnlyRun(plan);
+  }
+  return replay(bound, options);
 }
 
-module.exports = { isWorkflow, workflow };
+module.exports = {
+  compileWorkflowPlan,
+  isWorkflow,
+  isWorkflowRun,
+  assertReadOnlyWorkflow,
+  verifyWorkflowStep,
+  withWorkflowCursor,
+  publishWorkflowStatus,
+  workflow,
+};

@@ -1,18 +1,18 @@
 -- Copy the lines you want into ~/.config/hypr/bindings.lua.
 -- Change the chords if your keymap already uses them.
-o.bind("SUPER + ALT + O", "Open Opensky", "opensky")
-o.bind("SUPER + ALT + ESCAPE", "Stop Opensky", "opensky --stop")
+o.bind("SUPER + ALT + O", "Open VEX", "opensky")
+o.bind("SUPER + ALT + ESCAPE", "Stop VEX", "opensky --stop")
 
 hl.window_rule({
     name = "opensky-bar",
-    match = { title = "^Opensky$" },
+    match = { title = "^VEX Quick Bar$" },
     float = true,
     pin = true,
     move = { "monitor_w * 0.5 - window_w * 0.5", 40 },
 })
 hl.window_rule({
     name = "opensky-annotations",
-    match = { title = "^Opensky Overlay$" },
+    match = { title = "^VEX Overlay$" },
     float = true,
     no_focus = true,
     no_initial_focus = true,

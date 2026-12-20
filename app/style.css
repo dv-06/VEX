@@ -2,12 +2,12 @@
   box-sizing: border-box;
 }
 :root {
-  color-scheme: light dark;
-  --ink: light-dark(#162339, #f1f5ff);
-  --muted: light-dark(#647186, #acb8cd);
-  --line: light-dark(#182c4919, #ffffff21);
-  --surface: light-dark(#fafcfffa, #171c27fa);
-  --blue: light-dark(#155ee9, #89b6ff);
+  color-scheme: dark;
+  --ink: #e4e1e6;
+  --muted: #c9c4d7;
+  --line: rgba(255, 255, 255, 0.12);
+  --surface: rgba(31, 31, 34, 0.94);
+  --blue: #c7bfff;
 }
 body {
   margin: 0;
@@ -84,8 +84,14 @@ input:focus,
 textarea:focus {
   border-color: var(--blue);
 }
+.orb-badge {
+  border-radius: 9999px;
+  object-fit: cover;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  flex-shrink: 0;
+}
 #command img {
-  margin: 0 3px 0 0;
+  margin: 0 6px 0 0;
 }
 #entry {
   flex: 1;
@@ -94,7 +100,7 @@ textarea:focus {
 #prompt {
   display: block;
   border: none;
-  padding: 0;
+  padding: 0 0 0 2px;
   font-size: 14px;
   line-height: 20px;
   text-overflow: ellipsis;
@@ -136,11 +142,11 @@ svg {
 }
 #command #go,
 .primary {
-  background: linear-gradient(145deg, #308cff, #2052e5);
-  color: white;
+  background: #c7bfff;
+  color: #2b009e;
   box-shadow:
-    inset 0 1px 2px #ffffff36,
-    0 2px 4px #144abe24;
+    inset 0 1px 2px rgba(255, 255, 255, 0.35),
+    0 2px 6px rgba(0, 0, 0, 0.35);
 }
 #command #go {
   width: 34px;
@@ -148,8 +154,8 @@ svg {
 }
 #go:hover,
 .primary:hover {
-  filter: brightness(1.1);
-  color: white;
+  background: #e4e4ea;
+  color: #2b009e;
 }
 #stop {
   color: var(--ink);
@@ -173,7 +179,7 @@ svg {
 .waves i {
   height: 16px;
   width: 2px;
-  background: white;
+  background: #2b009e;
   border-radius: 3px;
 }
 @media (prefers-reduced-motion: no-preference) {
@@ -212,7 +218,7 @@ svg {
 }
 #approval {
   padding: 8px 0;
-  color: var(--blue);
+  color: #fbbf24;
   font-weight: 600;
 }
 #response {
@@ -345,7 +351,7 @@ footer {
   flex: none;
 }
 #identity.listening #dot {
-  background: #16b77d;
+  background: #4ade80;
 }
 #state {
   flex: none;
@@ -518,7 +524,7 @@ footer {
   border-top: 1px solid var(--line);
   position: sticky;
   bottom: -16px;
-  background: var(--surface);
+  background: #1f1f22;
 }
 footer button {
   padding: 9px 14px;

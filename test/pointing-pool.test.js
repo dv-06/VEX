@@ -1,8 +1,14 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { EventEmitter } = require("node:events");
-const { LabelPool } = require("../app/pointing");
-const { run, getEngine, resetEngine } = require("../app/label-worker");
+const {
+  LabelPool,
+  MAX_PIXELS,
+  MAX_CAPTURE_PIXELS,
+  captureSize,
+  readTimeoutForPixels,
+} = require("../app/pointing");
+const { run, getEngine, resetEngine, mask } = require("../app/label-worker");
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -30,6 +36,45 @@ class FakeWorker extends EventEmitter {
 }
 
 const decode = () => ({ width: 100, height: 100, data: new Uint8Array(4) });
+
+test("Retina capture size stays below the OCR pixel limit after rounding", () => {
+  const size = captureSize(1470, 956, 2);
+  assert.ok(size.width > 1470);
+  assert.ok(size.height > 956);
+  assert.ok(size.width * size.height <= MAX_CAPTURE_PIXELS - 10_000);
+  assert.ok(size.width * size.height <= MAX_PIXELS);
+  assert.ok(readTimeoutForPixels(size.width, size.height) > 700);
+  assert.ok(readTimeoutForPixels(size.width, size.height) <= 5000);
+});
+
+test("OCR mask preserves both dark-on-light and light-on-dark text", () => {
+  const image = (background, foreground) => {
+    const data = new Uint8Array(100 * 100 * 4);
+    for (let i = 0; i < 100 * 100; i++) {
+      data.fill(background, i * 4, i * 4 + 3);
+      data[i * 4 + 3] = 255;
+    }
+    for (let y = 40; y < 60; y++) {
+      for (let x = 40; x < 60; x++) {
+        const i = (y * 100 + x) * 4;
+        data.fill(foreground, i, i + 3);
+      }
+    }
+    return { data, width: 100, height: 100 };
+  };
+
+  const lightPage = image(240, 20);
+  mask(lightPage);
+  assert.equal(lightPage.data[(50 * 100 + 50) * 4], 0);
+
+  const darkPage = image(20, 240);
+  mask(darkPage);
+  assert.equal(darkPage.data[(50 * 100 + 50) * 4], 0);
+
+  const grayPlaceholder = image(255, 150);
+  mask(grayPlaceholder);
+  assert.equal(grayPlaceholder.data[(50 * 100 + 50) * 4], 0);
+});
 
 function poolWith(worker, options = {}) {
   return new LabelPool({
@@ -359,4 +404,38 @@ test("clears each image after a read while one model serves every request", asyn
   assert.equal(created, 1);
   resetEngine();
   assert.equal(created, 1);
+});
+
+test("document mode OCR preserves faint placeholder text on light backgrounds without breaking mask()", async () => {
+  const { documentMask } = require("../app/label-worker");
+  // Light #fff background (255) with #999 placeholder ink (153)
+  const data = new Uint8Array([255, 255, 255, 255, 153, 153, 153, 255]);
+  documentMask({ data, width: 2, height: 1 });
+  assert.equal(data[0], 255);
+  assert.ok(
+    data[4] < 150,
+    `Expected stretched dark contrast for placeholder ink, got ${data[4]}`,
+  );
+
+  let seenPsm = [];
+  const fakeEngine = () => ({
+    setVariable(k, v) {
+      if (k === "tessedit_pageseg_mode") seenPsm.push(v);
+    },
+    loadImage() {},
+    getTextBoxes: () => [{ text: "Search" }],
+    clearImage() {},
+  });
+  const words = await run(
+    {
+      id: 9,
+      mode: "document",
+      width: 2,
+      height: 1,
+      data: new Uint8Array(8).fill(200),
+    },
+    fakeEngine,
+  );
+  assert.deepEqual(words, [{ text: "Search" }]);
+  assert.deepEqual(seenPsm, ["3", "11"]);
 });

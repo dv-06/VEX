@@ -13,6 +13,12 @@ const roles = new Map([
   ["AXMenuItem", "menuitem"],
   ["AXSwitch", "switch"],
 ]);
+const inputRoles = new Map([
+  ...roles,
+  ["AXTextField", "textfield"],
+  ["AXSearchField", "searchbox"],
+  ["AXComboBox", "combobox"],
+]);
 const containers = new Set([
   "AXGroup",
   "AXToolbar",
@@ -39,6 +45,7 @@ function createAdapter(lib) {
   const bind = (prototype) => lib.func(prototype);
   const trusted = bind("bool AXIsProcessTrusted(void)");
   const system = bind("void *AXUIElementCreateSystemWide(void)");
+  const createApp = bind("void *AXUIElementCreateApplication(int)");
   const getPid = bind("int AXUIElementGetPid(void *, _Out_ int *)");
   const timeout = bind("int AXUIElementSetMessagingTimeout(void *, float)");
   const attribute = bind(
@@ -115,6 +122,13 @@ function createAdapter(lib) {
   }
 
   let saved;
+  let savedFocus;
+  function disposeFocus() {
+    if (!savedFocus) return;
+    release(savedFocus.win);
+    if (savedFocus.el) release(savedFocus.el);
+    savedFocus = undefined;
+  }
   function dispose() {
     if (!saved) return;
     for (const { el } of saved.items) release(el);
@@ -122,8 +136,14 @@ function createAdapter(lib) {
     saved = undefined;
   }
 
-  function run(target, press, signal) {
+  function run(
+    target,
+    press,
+    signal,
+    { includeInputs = false, focusOnly = false, pointer = null } = {},
+  ) {
     const reading = target === null;
+    const activeRoles = includeInputs ? inputRoles : roles;
     const fail = reading ? null : false;
     const previousSnapshot = saved;
     const deadline = performance.now() + (reading ? 160 : 240);
@@ -166,8 +186,27 @@ function createAdapter(lib) {
       check();
       if (!trusted()) return fail;
       const desktop = own(system());
+      function focusedApplication() {
+        check();
+        const out = [null];
+        const status = attribute(desktop, key("AXFocusedApplication"), out);
+        const ref = out[0] ? own(out[0]) : null;
+        if (status === 0) return ref;
+        // macOS 27.2.1 can return kAXErrorNoValue (-25212) while still
+        // populating `out` with the frontmost application's AXUIElementRef.
+        if (status !== -25212 || !ref || type(ref) !== elementType) return null;
+        const owner = pid(ref);
+        if (owner <= 0 || owner === process.pid) return null;
+        const created = createApp(owner);
+        if (created) {
+          own(created);
+          if (type(created) === elementType && pid(created) === owner)
+            return created;
+        }
+        return !timeout(ref, 0.04) ? ref : null;
+      }
       function focus() {
-        const app = copy(attribute, desktop, key("AXFocusedApplication"));
+        const app = focusedApplication();
         const owner = pid(app);
         // Setting a timeout on the system-wide object changes the entire
         // process. Limit individual application/element calls instead.
@@ -210,6 +249,73 @@ function createAdapter(lib) {
           Object.keys(rect).every((key) => rect[key] === latest.rect[key])
         );
       }
+      if (focusOnly) {
+        if (pointer) {
+          const receiver = copy(hit, desktop, pointer.x, pointer.y);
+          if (!receiver || pid(receiver) !== owner || timeout(receiver, 0.04))
+            return null;
+          const [parent] = read(receiver, "AXWindow");
+          if (!equal(receiver, win) && (!parent || !equal(parent, win)))
+            return null;
+        }
+        const el = copy(attribute, desktop, key("AXFocusedUIElement"));
+        let editable = false;
+        let control = null;
+        if (el && pid(el) === owner && !timeout(el, 0.04)) {
+          const [parent, kind, sub, enabled, hidden] = read(
+            el,
+            "AXWindow",
+            "AXRole",
+            "AXSubrole",
+            "AXEnabled",
+            "AXHidden",
+          );
+          const role = string(kind);
+          if (string(sub) === "AXSecureTextField") return null;
+          if (
+            parent &&
+            equal(parent, win) &&
+            flag(enabled) === true &&
+            flag(hidden) !== true
+          ) {
+            control = el;
+            editable = [
+              "AXTextArea",
+              "AXTextField",
+              "AXSearchField",
+              "AXComboBox",
+            ].includes(role);
+          }
+        }
+        if (!stillFocused()) return null;
+        const previous = savedFocus;
+        const sameWindow =
+          previous?.owner === owner && equal(previous.win, win);
+        const sameControl =
+          sameWindow && previous.el && control && equal(previous.el, control);
+        const result = {
+          processId: owner,
+          window: sameWindow ? previous.window : randomUUID(),
+          control: control
+            ? sameControl
+              ? previous.control
+              : randomUUID()
+            : null,
+          editable,
+          bounds: rect,
+        };
+        check();
+        const retained = {
+          ...result,
+          owner,
+          win: retain(win),
+          el: control ? retain(control) : null,
+        };
+        disposeFocus();
+        savedFocus = retained;
+        return result;
+      }
+
       function hitControl(el, x, y) {
         // Some AX providers hit the caption/icon inside a control. Do not
         // follow an interactive child, a different process or an overlay.
@@ -246,7 +352,7 @@ function createAdapter(lib) {
           enqueue?.(el);
           return null;
         }
-        if (!roles.has(role) || flag(enabled) !== true) return null;
+        if (!activeRoles.has(role) || flag(enabled) !== true) return null;
         // Only request labels on known controls. Never visit a field's children.
         const [parent, pos, size, title, description] = read(
           el,
@@ -256,7 +362,19 @@ function createAdapter(lib) {
           "AXTitle",
           "AXDescription",
         );
-        if (pid(parent) !== owner || !equal(win, parent)) return null;
+        if (pid(parent) !== owner) return null;
+        if (!equal(win, parent)) {
+          // Chromium Views on macOS can return the RootView AXGroup (whose
+          // AXParent is win) for AXWindow instead of returning win directly.
+          if (timeout(parent, 0.04)) return null;
+          const [pRole, pParent] = read(parent, "AXRole", "AXParent");
+          if (
+            string(pRole) !== "AXGroup" ||
+            pid(pParent) !== owner ||
+            !equal(win, pParent)
+          )
+            return null;
+        }
         const box = bounds(pos, size);
         if (!box) return null;
         if (
@@ -276,7 +394,7 @@ function createAdapter(lib) {
             ? "switch"
             : subrole === "AXTabButton"
               ? "tab"
-              : roles.get(role);
+              : activeRoles.get(role);
         return { role: canonical, name, ...box };
       }
 
@@ -348,15 +466,21 @@ function createAdapter(lib) {
     } catch {
       return fail;
     } finally {
-      if (reading && saved === previousSnapshot) dispose();
+      if (reading && !focusOnly && saved === previousSnapshot) dispose();
       while (owned.length) release(owned.pop());
     }
   }
   return {
-    snapshot: ({ signal } = {}) => run(null, false, signal),
+    snapshot: ({ signal, includeInputs = false } = {}) =>
+      run(null, false, signal, { includeInputs }),
     matches: (target) => run(target ?? {}, false, target?.signal),
     press: (target) => run(target ?? {}, true, target?.signal),
-    dispose,
+    focus: ({ signal, pointer } = {}) =>
+      run(null, false, signal, { focusOnly: true, pointer }),
+    dispose() {
+      disposeFocus();
+      dispose();
+    },
   };
 }
 

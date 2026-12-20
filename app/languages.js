@@ -48,7 +48,7 @@ function languageInstructions(value) {
   const id = languageCode(value);
   const rule =
     id === "auto"
-      ? "Reply in the language of the latest spoken or typed request, regardless of the screen language."
+      ? "Reply in the language of the latest spoken or typed request, regardless of the screen language. Default to English when the request language is ambiguous."
       : "Expect spoken and typed requests in " +
         name(id) +
         " and reply in " +

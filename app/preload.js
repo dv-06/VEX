@@ -1,7 +1,7 @@
 const { contextBridge, ipcRenderer: ipc } = require("electron");
 contextBridge.exposeInMainWorld("sky", {
   on: (name, fn) => {
-    if (["ui", "mark", "clear"].includes(name))
+    if (["ui", "mark", "clear", "workspace"].includes(name))
       ipc.on(name, (_, ...args) => fn(...args));
   },
   send: (name, ...args) => {
@@ -15,6 +15,10 @@ contextBridge.exposeInMainWorld("sky", {
         "audio",
         "command",
         "warm",
+        "openWorkspace",
+        "toggleBar",
+        "toggleBarVoice",
+        "reviewDecision",
       ].includes(name)
     )
       ipc.send(name, ...args);
@@ -39,6 +43,33 @@ contextBridge.exposeInMainWorld("sky", {
         "permissions",
         "testScreen",
         "getKey",
+        "memoryMetrics",
+        "storageInfo",
+        "capturePreview",
+        "selectDocument",
+        "selectProjectFolder",
+        "selectCodeFile",
+        "aiStatus",
+        "aiRefreshModels",
+        "aiLoadModel",
+        "aiUnloadModel",
+        "aiChatSend",
+        "aiChatCancel",
+        "aiListConversations",
+        "aiCreateConversation",
+        "aiGetConversation",
+        "aiDeleteConversation",
+        "aiListMemories",
+        "aiSaveMemory",
+        "aiDeleteMemory",
+        "decisionModels",
+        "agentClassify",
+        "agentRunTask",
+        "agentPause",
+        "agentResume",
+        "agentStop",
+        "agentApprove",
+        "agentStatus",
       ].includes(name)
     )
       return ipc.invoke(name, ...args);

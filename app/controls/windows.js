@@ -98,6 +98,34 @@ public sealed class ActiveWindow {
       IsWindowVisible(handle) && IsWindowEnabled(handle) && !IsIconic(handle);
   }
 
+  public object Focus(bool hasPointer, int x, int y) {
+    if (hasPointer && Hit(x, y) == null) throw new InvalidOperationException();
+    var element = AutomationElement.FocusedElement;
+    string control = null;
+    bool editable = false;
+    if (element != null) {
+      var info = element.Current;
+      if (info.IsPassword) throw new InvalidOperationException();
+      var parent = element;
+      for (int depth = 0; parent != null && depth < 32; depth++) {
+        if (Automation.Compare(parent, root)) {
+          if (info.IsEnabled && !info.IsOffscreen) {
+            control = Identity(element, info.ProcessId.ToString());
+            editable = info.ControlType == ControlType.Edit;
+          }
+          break;
+        }
+        parent = walker.GetParent(parent);
+      }
+    }
+    var box = root.Current.BoundingRectangle;
+    if (box.IsEmpty || !Active()) throw new InvalidOperationException();
+    string application;
+    using (var process = Process.GetProcessById(owner)) application = process.ProcessName;
+    return new { window = window, processId = owner, application = application, control = control, editable = editable,
+      bounds = new { x = box.X, y = box.Y, width = box.Width, height = box.Height } };
+  }
+
   bool Allowed(AutomationElement element) {
     var info = element.Cached;
     var type = info.ControlType;
@@ -207,6 +235,10 @@ $line = [Console]::ReadLine()
 if ($null -eq $line) { exit 0 }
 $request = ConvertFrom-Json -InputObject $line
 $view = [ActiveWindow]::new($request.self)
+if ($request.focus) {
+  $writer.WriteLine((ConvertTo-Json -InputObject ($view.Focus([bool]$request.pointer, [int]$request.focusX, [int]$request.focusY)) -Depth 4 -Compress))
+  exit 0
+}
 if ($request.window) {
   if ($request.window -cne $view.window) { exit 1 }
   $view.Probe($request.x, $request.y)
@@ -308,12 +340,27 @@ function openHelper(start) {
 
 function createAdapter(start = process.platform === "win32" && spawn) {
   function run(method, options) {
-    const { window, control, signal, check } = options ?? {};
-    const reading = method === "snapshot",
+    const { window, control, signal, check, pointer, awaitDrain } = options ?? {};
+    const focus = method === "focus";
+    const reading = focus || method === "snapshot",
       press = method === "press";
     const failure = reading ? null : false;
     if (!start || signal?.aborted) return Promise.resolve(failure);
     const request = { self: process.pid };
+    if (focus) {
+      request.focus = true;
+      if (pointer) {
+        if (
+          ![pointer.x, pointer.y].every(
+            (n) => Number.isInteger(n) && Math.abs(n) <= 1_000_000,
+          )
+        )
+          return Promise.resolve(null);
+        request.pointer = true;
+        request.focusX = pointer.x;
+        request.focusY = pointer.y;
+      }
+    }
     let expected;
     if (!reading) {
       expected = item(control);
@@ -331,14 +378,23 @@ function createAdapter(start = process.platform === "win32" && spawn) {
         checking = false,
         confirmed = false,
         result,
-        done = false;
+        done = false,
+        closed = false,
+        finalValue;
       const finish = (value) => {
         if (done) return;
         done = true;
         clearTimeout(timer);
         signal?.removeEventListener("abort", cancel);
-        if (child?.exitCode === null) child.kill();
-        resolve(value);
+        finalValue = value;
+        if (child?.exitCode === null) {
+          try {
+            child.kill();
+          } catch {
+            // A failed kill does not establish helper exit.
+          }
+        }
+        if (!awaitDrain || !child || closed) resolve(value);
       };
       const cancel = () => finish(failure);
       const timeout = 1850,
@@ -350,13 +406,15 @@ function createAdapter(start = process.platform === "win32" && spawn) {
         child.once("error", cancel);
         child.stdin.once("error", cancel);
         child.stdout.once("error", cancel);
-        child.once("close", (code) =>
+        child.once("close", (code) => {
+          closed = true;
+          if (done) return resolve(finalValue);
           finish(
             code === 0 && result !== undefined && !buffer && !signal?.aborted
               ? result
               : failure,
-          ),
-        );
+          );
+        });
         child.stdout.setEncoding("utf8").on("data", async (chunk) => {
           if (done) return;
           buffer += chunk;
@@ -366,6 +424,36 @@ function createAdapter(start = process.platform === "win32" && spawn) {
           try {
             const reply = JSON.parse(buffer);
             buffer = "";
+            if (focus) {
+              const {
+                processId,
+                window,
+                control,
+                editable,
+                bounds,
+                application,
+              } = reply || {};
+              return (result =
+                token(window) &&
+                (control === null || token(control)) &&
+                Number.isInteger(processId) &&
+                processId > 0 &&
+                bounds &&
+                [bounds.x, bounds.y, bounds.width, bounds.height].every(
+                  Number.isFinite,
+                ) &&
+                bounds.width > 0 &&
+                bounds.height > 0
+                  ? {
+                      processId,
+                      application: cleanName(application),
+                      window,
+                      control,
+                      editable: editable === true,
+                      bounds,
+                    }
+                  : null);
+            }
             if (reading) return (result = snapshotData(reply));
             if (confirmed) return (result = reply === true);
             if (signal?.aborted || !sameTarget(reply, window, expected))
@@ -396,6 +484,7 @@ function createAdapter(start = process.platform === "win32" && spawn) {
   }
   return {
     snapshot: (options) => run("snapshot", options),
+    focus: (options) => run("focus", options),
     matches: (options) => run("matches", options),
     press: (options) => run("press", options),
   };

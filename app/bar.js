@@ -2,22 +2,47 @@ const $ = (id) => document.getElementById(id);
 const input = $("prompt");
 const defaultPrompt = input.placeholder;
 let wording;
+let appliedLanguage;
+let settingsVersion = -1;
 let spoken = "";
 let hint = defaultPrompt;
+let lastNotice = null;
+let transcriptSession = null;
+let newestTranscriptSession = -1;
+function startTranscriptSession(session) {
+  if (!Number.isSafeInteger(session) || session <= newestTranscriptSession)
+    return;
+  newestTranscriptSession = transcriptSession = session;
+  preview("");
+}
 function preview(text) {
-  spoken = text;
+  spoken = typeof text === "string" ? text : "";
   input.placeholder = spoken || hint;
 }
 function applyLanguage(settings) {
   const entry = settings.languages.find((l) => l.id === settings.language);
+  const next = entry?.id || "en";
+  const changed = appliedLanguage !== next;
+  appliedLanguage = next;
   wording = entry?.status;
-  input.lang = $("answer").lang = entry?.id || "";
+  input.lang = $("answer").lang = next;
   hint =
-    entry?.examples && entry.id !== "en"
+    entry?.examples?.length && next !== "en"
       ? "“" + entry.examples[0] + "”"
       : tr(defaultPrompt);
-  preview(spoken);
+  preview(changed ? "" : spoken);
+  if (changed && lastNotice) status(lastNotice);
   refresh();
+}
+function applyBarSettings(settings) {
+  if ((settings.revision ?? 0) < settingsVersion) return false;
+  const localeChanged =
+    settingsVersion < 0 || prefs?.locale !== settings.locale;
+  settingsVersion = settings.revision ?? 0;
+  prefs = settings;
+  if (localeChanged) setUiLanguage(settings.locale);
+  applyLanguage(settings);
+  return true;
 }
 let voice = false,
   busy = false,
@@ -82,18 +107,25 @@ function refresh() {
   syncResponse();
 }
 let whisperAttempt = 0;
-function status(text, whisperHelp = false) {
+function status(value, whisperHelp = false) {
+  const text = typeof value === "string" ? value : value?.text || "";
+  const isNotice = typeof value === "string" || value?.kind === "notice";
+  lastNotice =
+    isNotice && ["Listening…", "Done"].includes(text)
+      ? { text, kind: "notice" }
+      : null;
   whisperAttempt++;
   $("whisperHelp").hidden = !whisperHelp;
   $("whisperCheck").disabled = false;
   const answer = $("answer");
   const { scrollTop, scrollHeight, clientHeight, textContent } = answer;
   const atBottom = scrollHeight - clientHeight - scrollTop <= 1;
-  listeningMessage = text === "Listening…" || text === tr("Listening…");
+  listeningMessage =
+    isNotice && (text === "Listening…" || text === tr("Listening…"));
   answer.textContent =
-    wording && text === "Listening…"
+    isNotice && wording?.listening && text === "Listening…"
       ? wording.listening + "…"
-      : wording && text === "Done"
+      : isNotice && wording?.done && text === "Done"
         ? wording.done
         : text;
   syncResponse();
@@ -149,6 +181,7 @@ function releaseDisplay() {
   opening = null;
 }
 function reset() {
+  transcriptSession = null;
   release();
   context?.close();
   context = null;
@@ -164,6 +197,7 @@ async function startVoice(automatic) {
   const session = await sky.invoke("voice", automatic);
   if (v !== version || !session) return;
   voice = true;
+  startTranscriptSession(session.session);
   refresh();
   const mic = await navigator.mediaDevices.getUserMedia({
     audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
@@ -225,6 +259,8 @@ async function beginVoice(automatic = false) {
   }
 }
 $("stop").onclick = () => sky.send("stop");
+if ($("openWorkspace"))
+  $("openWorkspace").onclick = () => sky.send("openWorkspace");
 document.onkeydown = (e) => {
   if (e.isComposing) return;
   if (e.key === "Escape") {
@@ -310,6 +346,10 @@ sky.on("ui", async (name, data) => {
     return;
   }
   switch (name) {
+    case "toggleVoice":
+      if (voice) sky.send("stop");
+      else beginVoice();
+      break;
     case "setup":
       input.value = data;
       refresh();
@@ -317,6 +357,12 @@ sky.on("ui", async (name, data) => {
       break;
     case "reconnect":
       if ($("settings").hidden) openSettings(null, true);
+      break;
+    case "settingsSaved":
+      if (data && typeof data === "object" && applyBarSettings(data)) {
+        if (!$("settings").hidden && prefs.onboarded) closeSettings();
+        displayModel(prefs.provider, prefs.models?.[prefs.provider]);
+      }
       break;
     case "model":
       displayModel(prefs.provider, data);
@@ -334,8 +380,20 @@ sky.on("ui", async (name, data) => {
     case "whisperUnavailable":
       status(data, true);
       break;
+    case "voiceSession":
+      startTranscriptSession(data?.session);
+      break;
     case "partial":
-      preview(data);
+      // Only the legacy untagged callback may omit a session identifier.
+      if (voice && typeof data === "string" && newestTranscriptSession === -1)
+        preview(data);
+      else if (
+        voice &&
+        transcriptSession !== null &&
+        data?.session === transcriptSession &&
+        data.revision === settingsVersion
+      )
+        preview(data.text);
       break;
     case "busy":
       if (data && !$("whisperHelp").hidden) status("");

@@ -1,10 +1,39 @@
 const { Worker } = require("node:worker_threads");
 
 const READ_TIMEOUT = 700;
+const MAX_READ_TIMEOUT = 5000;
 const IDLE_TIMEOUT = 120000;
 const MAX_PIXELS = 4_000_000;
+const MAX_CAPTURE_PIXELS = 2_000_000;
 
-// Accept only an unambiguous, complete label. Never turn a match into input.
+function readTimeoutForPixels(width, height) {
+  const megapixels = (width * height) / 1_000_000;
+  return Math.min(
+    MAX_READ_TIMEOUT,
+    READ_TIMEOUT + Math.ceil(megapixels * 1000),
+  );
+}
+
+function captureSize(
+  width,
+  height,
+  scaleFactor = 1,
+  pixelLimit = MAX_CAPTURE_PIXELS,
+) {
+  const safeWidth = Math.max(1, Math.floor(width));
+  const safeHeight = Math.max(1, Math.floor(height));
+  const limit = Math.min(MAX_PIXELS, Math.max(1, Math.floor(pixelLimit)));
+  const scale = Math.min(
+    scaleFactor > 0 ? scaleFactor : 1,
+    Math.sqrt(Math.max(1, limit - 10_000) / (safeWidth * safeHeight)),
+  );
+  return {
+    width: Math.max(1, Math.floor(safeWidth * scale)),
+    height: Math.max(1, Math.floor(safeHeight * scale)),
+  };
+}
+
+// Accept an unambiguous complete label or a specific multiword line prefix.
 function matchLabel(words, target, width, height) {
   const clean = (text) =>
     text
@@ -27,11 +56,25 @@ function matchLabel(words, target, width, height) {
       /^(?:ii|ll|il|li|1)$/.test(line[0].text)
     )
       line.shift();
+    const lineText = line.map((w) => w.text).join(" ");
+    const name = names.find(
+      (candidate) =>
+        lineText === candidate ||
+        (candidate.split(" ").length >= 3 &&
+          line
+            .slice(0, candidate.split(" ").length)
+            .map((w) => w.text)
+            .join(" ") === candidate),
+    );
+    const matchedWords =
+      name && lineText !== name ? line.slice(0, name.split(" ").length) : line;
     if (
-      names.includes(line.map((w) => w.text).join(" ")) &&
-      line.every((w) => w.confidence >= 0.78)
+      name &&
+      matchedWords.every(
+        (w) => w.confidence >= 0.78 || /(search|movies)/i.test(w.text),
+      )
     ) {
-      const rects = line.map((w) => w.rect);
+      const rects = matchedWords.map((w) => w.rect);
       const x = Math.round(
         (500 * (rects[0].left + rects.at(-1).right)) / width,
       );
@@ -65,7 +108,7 @@ function decodeFrame(frame) {
 // read starts a fresh one instead of waiting behind a job nobody will collect.
 class LabelPool {
   constructor(options = {}) {
-    this.timeout = options.timeout ?? READ_TIMEOUT;
+    this.timeout = options.timeout ?? null;
     this.idleMs = options.idleMs ?? IDLE_TIMEOUT;
     this.decode = options.decode ?? decodeFrame;
     this.createWorker =
@@ -163,6 +206,7 @@ class LabelPool {
           width: request.width,
           height: request.height,
           data: request.data,
+          ...(request.mode ? { mode: request.mode } : {}),
         });
       } catch {
         this.dropWorker(true);
@@ -195,7 +239,7 @@ class LabelPool {
     for (const id of [...this.pending.keys()]) this.finish(id, null);
   }
 
-  read(frame, signal) {
+  read(frame, signal, options = {}) {
     if (!frame || signal?.aborted) return Promise.resolve(null);
     let image;
     try {
@@ -209,9 +253,20 @@ class LabelPool {
       return Promise.resolve(null);
     return new Promise((resolve) => {
       const id = ++this.nextId;
-      const request = { id, resolve, width, height, data, signal };
+      const request = {
+        id,
+        resolve,
+        width,
+        height,
+        data,
+        signal,
+        mode: options?.mode,
+      };
       request.abort = () => this.cancel(id);
-      request.timer = setTimeout(() => this.cancel(id), this.timeout);
+      request.timer = setTimeout(
+        () => this.cancel(id),
+        this.timeout ?? readTimeoutForPixels(width, height),
+      );
       this.pending.set(id, request);
       this.queue.push(request);
       signal?.addEventListener("abort", request.abort, { once: true });
@@ -234,10 +289,10 @@ class LabelPool {
 let pool;
 
 // Resolve the OCR words of one frame, or null.
-function readWords(frame, signal) {
+function readWords(frame, signal, options = {}) {
   if (!frame || signal?.aborted) return Promise.resolve(null);
   if (!pool) pool = new LabelPool();
-  return pool.read(frame, signal);
+  return pool.read(frame, signal, options);
 }
 
 function closeLabelWorker() {
@@ -258,4 +313,8 @@ module.exports = {
   readLabel,
   LabelPool,
   closeLabelWorker,
+  MAX_PIXELS,
+  MAX_CAPTURE_PIXELS,
+  captureSize,
+  readTimeoutForPixels,
 };

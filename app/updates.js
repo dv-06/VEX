@@ -97,6 +97,7 @@ class Updates {
     platform = process.platform,
     arch = process.arch,
     progress = () => {},
+    allowUpdates = true,
     engine = () => require("electron-updater").autoUpdater,
   }) {
     Object.assign(this, {
@@ -112,13 +113,14 @@ class Updates {
       arch,
       engine,
       progress,
+      allowUpdates,
     });
     this.current = app.getVersion();
   }
   schedule(enabled) {
     clearTimeout(this.launchTimer);
     clearInterval(this.timer);
-    this.enabled = !!enabled && this.app.isPackaged;
+    this.enabled = this.allowUpdates && !!enabled && this.app.isPackaged;
     if (!this.enabled) return;
     this.launchTimer = setTimeout(() => this.check(false), 30000);
     this.timer = setInterval(() => this.check(false), day);
@@ -145,7 +147,7 @@ class Updates {
   async confirm(message, detail, action) {
     const result = await this.dialog.showMessageBox({
       type: "info",
-      title: this.tr("Opensky updates"),
+      title: this.tr(this.allowUpdates ? "Opensky updates" : "VEX updates"),
       message,
       detail,
       buttons: action ? [this.tr(action), this.tr("Later")] : [this.tr("OK")],
@@ -155,6 +157,14 @@ class Updates {
     return !!action && result.response === 0;
   }
   async check(manual = true) {
+    if (!this.allowUpdates) {
+      if (manual)
+        await this.confirm(
+          this.tr("No VEX update feed is configured."),
+          this.tr("Install VEX updates from your distributor."),
+        );
+      return;
+    }
     if (this.checking) return;
     this.checking = true;
     if (manual) this.progress(this.tr("Checking for updates…"));

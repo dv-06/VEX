@@ -1,0 +1,2218 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; img-src 'self' data:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'"
+    />
+    <title>VEX Workspace</title>
+    <link rel="stylesheet" href="vex.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <!-- Window Titlebar -->
+      <header class="titlebar">
+        <div class="titlebar-left">
+          <button
+            id="toggleSidebarBtn"
+            type="button"
+            class="icon-btn"
+            title="Toggle sidebar"
+            aria-label="Toggle sidebar"
+          >
+            <span class="icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24">
+                <rect x="3" y="4" width="18" height="16" rx="3" />
+                <path d="M9 4v16" />
+              </svg>
+            </span>
+          </button>
+          <div class="breadcrumb">
+            <span class="breadcrumb-root">VEX</span>
+            <span class="breadcrumb-sep">/</span>
+            <span id="breadcrumbCurrent" class="breadcrumb-current">Home</span>
+          </div>
+        </div>
+
+        <div class="titlebar-center">
+          <div id="globalStatusPill" class="status-pill" role="status">
+            <span id="globalStatusDot" class="dot" aria-hidden="true"></span>
+            <span id="globalStatusText" class="status-pill-text">
+              VEX Ready · Local
+            </span>
+            <span id="globalModelMeta" class="status-pill-meta tabular-nums">
+              · Not configured
+            </span>
+          </div>
+        </div>
+
+        <div class="titlebar-right">
+          <button
+            id="openQuickBarBtn"
+            type="button"
+            class="pill-btn sm"
+            title="Toggle Quick Bar (Ctrl + Space)"
+          >
+            <span class="icon icon-sm" aria-hidden="true">
+              <svg viewBox="0 0 24 24">
+                <rect x="3" y="7" width="18" height="10" rx="5" />
+                <path d="M8 12h8" />
+              </svg>
+            </span>
+            <span>Quick Bar</span>
+          </button>
+          <button
+            id="memoryPillBtn"
+            type="button"
+            class="memory-pill"
+            title="View Memory & Performance"
+          >
+            <span class="icon icon-sm" aria-hidden="true">
+              <svg viewBox="0 0 24 24">
+                <rect x="6" y="6" width="12" height="12" rx="2" />
+                <path
+                  d="M9 3v3M15 3v3M9 18v3M15 18v3M3 9h3M3 15h3M18 9h3M18 15h3"
+                />
+              </svg>
+            </span>
+            <span id="headerMemoryText" class="tabular-nums">-- / 6.4 GB</span>
+          </button>
+          <button
+            id="toggleInspectorBtn"
+            type="button"
+            class="icon-btn"
+            title="Toggle contextual panel"
+            aria-label="Toggle contextual panel"
+          >
+            <span class="icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24">
+                <rect x="3" y="4" width="18" height="16" rx="3" />
+                <path d="M15 4v16" />
+              </svg>
+            </span>
+          </button>
+        </div>
+      </header>
+
+      <!-- Three-Part Desktop Body -->
+      <div class="workspace-body">
+        <!-- Left Sidebar -->
+        <aside id="leftSidebar" class="sidebar" aria-label="Workspace sidebar">
+          <div class="sidebar-top">
+            <div class="brand-row">
+              <div class="orb-avatar">
+                <img src="../assets/vex_orb_core.jpg" alt="VEX Orb" />
+              </div>
+              <div class="brand-meta">
+                <span class="brand-name">VEX</span>
+                <span class="brand-tagline">Think. Act. Execute.</span>
+              </div>
+            </div>
+
+            <button id="newConversationBtn" type="button" class="new-chat-btn">
+              <span class="icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24">
+                  <path d="M12 5v14M5 12h14" />
+                </svg>
+              </span>
+              <span>New conversation</span>
+            </button>
+
+            <nav class="nav-group" aria-label="Primary modes">
+              <span class="nav-section-label">Workspace</span>
+              <button
+                type="button"
+                class="nav-item active"
+                data-view="home"
+                data-mode="home"
+              >
+                <span class="nav-item-main">
+                  <span class="icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24">
+                      <path
+                        d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"
+                      />
+                    </svg>
+                  </span>
+                  <span>Home</span>
+                </span>
+              </button>
+              <button
+                type="button"
+                class="nav-item"
+                data-view="computer"
+                data-mode="computer"
+              >
+                <span class="nav-item-main">
+                  <span class="icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24">
+                      <rect x="3" y="4" width="18" height="12" rx="2" />
+                      <path d="M8 20h8M12 16v4" />
+                    </svg>
+                  </span>
+                  <span>Computer Mode</span>
+                </span>
+              </button>
+              <button
+                type="button"
+                class="nav-item"
+                data-view="study"
+                data-mode="study"
+              >
+                <span class="nav-item-main">
+                  <span class="icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24">
+                      <path
+                        d="M2 6.5A2.5 2.5 0 0 1 4.5 4H12v16H4.5A2.5 2.5 0 0 0 2 22z"
+                      />
+                      <path
+                        d="M22 6.5A2.5 2.5 0 0 0 19.5 4H12v16h7.5a2.5 2.5 0 0 1 2.5 2z"
+                      />
+                    </svg>
+                  </span>
+                  <span>Study Mode</span>
+                </span>
+              </button>
+              <button
+                type="button"
+                class="nav-item"
+                data-view="developer"
+                data-mode="developer"
+              >
+                <span class="nav-item-main">
+                  <span class="icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24">
+                      <path d="m8 8-4 4 4 4M16 8l4 4-4 4M13.5 5l-3 14" />
+                    </svg>
+                  </span>
+                  <span>Developer Mode</span>
+                </span>
+              </button>
+              <button
+                type="button"
+                class="nav-item"
+                data-view="tasks"
+                data-mode="tasks"
+              >
+                <span class="nav-item-main">
+                  <span class="icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24">
+                      <path d="M9 6h11M9 12h11M9 18h11M4 6h1M4 12h1M4 18h1" />
+                    </svg>
+                  </span>
+                  <span>Tasks &amp; Activity</span>
+                </span>
+                <span id="sidebarTaskBadge" class="nav-badge tabular-nums">
+                  0
+                </span>
+              </button>
+            </nav>
+
+            <div class="nav-group">
+              <span class="nav-section-label">Recent</span>
+              <div id="recentHistoryList" class="nav-group">
+                <span class="recent-empty">No conversations yet</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="sidebar-footer">
+            <button
+              type="button"
+              class="nav-item"
+              data-view="settings"
+              data-mode="settings"
+            >
+              <span class="nav-item-main">
+                <span class="icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24">
+                    <circle cx="12" cy="12" r="3" />
+                    <path
+                      d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.79 1.02 1.44 1.12H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"
+                    />
+                  </svg>
+                </span>
+                <span>Settings</span>
+              </span>
+            </button>
+            <div class="sidebar-runtime">
+              <span id="sidebarRuntimeText">Offline · Apple Silicon</span>
+              <span
+                id="sidebarRuntimeDot"
+                class="dot"
+                aria-hidden="true"
+              ></span>
+            </div>
+          </div>
+        </aside>
+
+        <!-- Main Workspace Stage -->
+        <main class="main-stage">
+          <!-- 1. HOME VIEW -->
+          <section
+            id="view-home"
+            class="view-panel home-view"
+            aria-label="VEX Home"
+          >
+            <div class="ambient-glow"></div>
+
+            <div class="home-center">
+              <div class="home-greeting">
+                <span class="home-status-badge" role="status">
+                  <span id="homeOrbDot" class="dot" aria-hidden="true"></span>
+                  <span id="orbStatusLabel">VEX is ready · Local control</span>
+                </span>
+                <h1 id="homeGreetingTitle" class="display-title">
+                  Good <em>evening.</em>
+                </h1>
+                <p class="home-subtitle">
+                  What would you like me to take care of?
+                </p>
+              </div>
+
+              <!-- Glowing VEX Orb -->
+              <div class="orb-stage">
+                <div class="orb-wrap" aria-label="VEX Assistant Orb">
+                  <div
+                    id="orbRing3"
+                    class="orb-ring orb-ring-3 orb-ring-idle"
+                  ></div>
+                  <div
+                    id="orbRing2"
+                    class="orb-ring orb-ring-2 orb-ring-idle"
+                  ></div>
+                  <div id="orbRing1" class="orb-ring orb-ring-1"></div>
+                  <div class="orb-core">
+                    <img
+                      src="../assets/vex_orb_core.jpg"
+                      alt="VEX luminous core"
+                    />
+                  </div>
+                </div>
+
+                <div
+                  class="orb-state-selector"
+                  role="group"
+                  aria-label="Orb state preview"
+                >
+                  <button
+                    type="button"
+                    class="orb-state-btn active"
+                    data-orb-state="idle"
+                  >
+                    Idle
+                  </button>
+                  <button
+                    type="button"
+                    class="orb-state-btn"
+                    data-orb-state="listening"
+                  >
+                    Listening
+                  </button>
+                  <button
+                    type="button"
+                    class="orb-state-btn"
+                    data-orb-state="thinking"
+                  >
+                    Thinking
+                  </button>
+                  <button
+                    type="button"
+                    class="orb-state-btn"
+                    data-orb-state="executing"
+                  >
+                    Executing
+                  </button>
+                </div>
+              </div>
+
+              <!-- Four Suggestion Cards -->
+              <div class="mode-grid" aria-label="Suggested modes">
+                <button
+                  type="button"
+                  class="mode-card glass-specular"
+                  data-goto-view="computer"
+                >
+                  <div class="mode-card-head">
+                    <span class="mode-icon-box">
+                      <span class="icon icon-lg" aria-hidden="true">
+                        <svg viewBox="0 0 24 24">
+                          <rect x="3" y="4" width="18" height="12" rx="2" />
+                          <path d="M8 20h8M12 16v4" />
+                        </svg>
+                      </span>
+                    </span>
+                    <span class="icon mode-arrow" aria-hidden="true">
+                      <svg viewBox="0 0 24 24">
+                        <path d="M7 17 17 7M9 7h8v8" />
+                      </svg>
+                    </span>
+                  </div>
+                  <div>
+                    <h2 class="headline-serif">Computer <em>Mode</em></h2>
+                    <p class="mode-desc">Control and interact with your Mac.</p>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  class="mode-card glass-specular"
+                  data-goto-view="study"
+                >
+                  <div class="mode-card-head">
+                    <span class="mode-icon-box secondary">
+                      <span class="icon icon-lg" aria-hidden="true">
+                        <svg viewBox="0 0 24 24">
+                          <path
+                            d="M2 6.5A2.5 2.5 0 0 1 4.5 4H12v16H4.5A2.5 2.5 0 0 0 2 22z"
+                          />
+                          <path
+                            d="M22 6.5A2.5 2.5 0 0 0 19.5 4H12v16h7.5a2.5 2.5 0 0 1 2.5 2z"
+                          />
+                        </svg>
+                      </span>
+                    </span>
+                    <span class="icon mode-arrow" aria-hidden="true">
+                      <svg viewBox="0 0 24 24">
+                        <path d="M7 17 17 7M9 7h8v8" />
+                      </svg>
+                    </span>
+                  </div>
+                  <div>
+                    <h2 class="headline-serif">Study <em>Mode</em></h2>
+                    <p class="mode-desc">Understand documents and learn.</p>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  class="mode-card glass-specular"
+                  data-goto-view="developer"
+                >
+                  <div class="mode-card-head">
+                    <span class="mode-icon-box">
+                      <span class="icon icon-lg" aria-hidden="true">
+                        <svg viewBox="0 0 24 24">
+                          <polyline points="4 17 10 11 4 5" />
+                          <line x1="12" y1="19" x2="20" y2="19" />
+                        </svg>
+                      </span>
+                    </span>
+                    <span class="icon mode-arrow" aria-hidden="true">
+                      <svg viewBox="0 0 24 24">
+                        <path d="M7 17 17 7M9 7h8v8" />
+                      </svg>
+                    </span>
+                  </div>
+                  <div>
+                    <h2 class="headline-serif">Developer <em>Mode</em></h2>
+                    <p class="mode-desc">Code, debug and build.</p>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  class="mode-card glass-specular"
+                  data-goto-view="conversation"
+                >
+                  <div class="mode-card-head">
+                    <span class="mode-icon-box secondary">
+                      <span class="icon icon-lg" aria-hidden="true">
+                        <svg viewBox="0 0 24 24">
+                          <path
+                            d="M9 6h11M9 12h11M9 18h11M4 6h1M4 12h1M4 18h1"
+                          />
+                        </svg>
+                      </span>
+                    </span>
+                    <span class="icon mode-arrow" aria-hidden="true">
+                      <svg viewBox="0 0 24 24">
+                        <path d="M7 17 17 7M9 7h8v8" />
+                      </svg>
+                    </span>
+                  </div>
+                  <div>
+                    <h2 class="headline-serif">Tasks <em>History</em></h2>
+                    <p class="mode-desc">Manage multi-step activities.</p>
+                  </div>
+                </button>
+              </div>
+            </div>
+
+            <!-- Home Input Composer -->
+            <div class="composer-shell">
+              <form id="homeComposerForm" class="composer-box glass-specular">
+                <input
+                  id="homePromptInput"
+                  type="text"
+                  class="composer-input"
+                  placeholder="Ask VEX anything..."
+                  aria-label="Ask VEX anything"
+                  autocomplete="off"
+                />
+                <div class="composer-toolbar">
+                  <div class="composer-left">
+                    <button
+                      id="homeAttachBtn"
+                      type="button"
+                      class="circle-btn"
+                      title="Open Study Mode document"
+                      aria-label="Attach file"
+                    >
+                      <span class="icon" aria-hidden="true">
+                        <svg viewBox="0 0 24 24">
+                          <path
+                            d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"
+                          />
+                        </svg>
+                      </span>
+                    </button>
+                    <div class="mode-chip">
+                      <span class="icon icon-sm" aria-hidden="true">
+                        <svg viewBox="0 0 24 24">
+                          <path
+                            d="M12 3l2.2 5.8L20 11l-5.8 2.2L12 19l-2.2-5.8L4 11l5.8-2.2z"
+                          />
+                        </svg>
+                      </span>
+                      <span id="homeProviderBadge">Auto Mode</span>
+                    </div>
+                  </div>
+                  <div class="composer-right">
+                    <button
+                      id="homeVoiceBtn"
+                      type="button"
+                      class="circle-btn lg"
+                      title="Voice input"
+                      aria-label="Voice input"
+                    >
+                      <span class="icon" aria-hidden="true">
+                        <svg viewBox="0 0 24 24">
+                          <rect x="9" y="3" width="6" height="11" rx="3" />
+                          <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
+                        </svg>
+                      </span>
+                    </button>
+                    <button
+                      type="submit"
+                      class="circle-btn lg primary"
+                      title="Send message"
+                      aria-label="Send message"
+                    >
+                      <span class="icon" aria-hidden="true">
+                        <svg viewBox="0 0 24 24">
+                          <path d="M12 19V5M5 12l7-7 7 7" />
+                        </svg>
+                      </span>
+                    </button>
+                  </div>
+                </div>
+              </form>
+            </div>
+          </section>
+
+          <!-- 2. AI CONVERSATION VIEW -->
+          <section
+            id="view-conversation"
+            class="view-panel conversation-view"
+            hidden
+            aria-label="AI Conversation"
+          >
+            <div id="conversationFeed" class="conversation-feed"></div>
+
+            <div class="composer-shell">
+              <form id="chatComposerForm" class="composer-box glass-specular">
+                <input
+                  id="chatPromptInput"
+                  type="text"
+                  class="composer-input"
+                  placeholder="Ask VEX anything..."
+                  aria-label="Ask VEX anything"
+                  autocomplete="off"
+                />
+                <div class="composer-toolbar">
+                  <div class="composer-left">
+                    <button
+                      id="chatClearBtn"
+                      type="button"
+                      class="circle-btn"
+                      title="New conversation"
+                      aria-label="New conversation"
+                    >
+                      <span class="icon" aria-hidden="true">
+                        <svg viewBox="0 0 24 24">
+                          <path d="M12 5v14M5 12h14" />
+                        </svg>
+                      </span>
+                    </button>
+                    <div class="mode-chip">
+                      <span class="icon icon-sm" aria-hidden="true">
+                        <svg viewBox="0 0 24 24">
+                          <path
+                            d="M12 3l2.2 5.8L20 11l-5.8 2.2L12 19l-2.2-5.8L4 11l5.8-2.2z"
+                          />
+                        </svg>
+                      </span>
+                      <span id="chatProviderBadge">Auto Mode</span>
+                    </div>
+                    <label
+                      class="mode-chip ephemeral-chip"
+                      title="Do not save messages in this conversation to SQLite"
+                    >
+                      <input id="chatEphemeralToggle" type="checkbox" />
+                      <span>Ephemeral</span>
+                    </label>
+                  </div>
+                  <div class="composer-right">
+                    <button
+                      id="chatStopBtn"
+                      type="button"
+                      class="circle-btn lg danger"
+                      hidden
+                      title="Stop active task (Esc)"
+                      aria-label="Stop active task"
+                    >
+                      <span class="icon" aria-hidden="true">
+                        <svg viewBox="0 0 24 24">
+                          <rect
+                            x="6"
+                            y="6"
+                            width="12"
+                            height="12"
+                            rx="2"
+                            fill="currentColor"
+                          />
+                        </svg>
+                      </span>
+                    </button>
+                    <button
+                      id="chatVoiceBtn"
+                      type="button"
+                      class="circle-btn lg"
+                      title="Voice input"
+                      aria-label="Voice input"
+                    >
+                      <span class="icon" aria-hidden="true">
+                        <svg viewBox="0 0 24 24">
+                          <rect x="9" y="3" width="6" height="11" rx="3" />
+                          <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
+                        </svg>
+                      </span>
+                    </button>
+                    <button
+                      type="submit"
+                      class="circle-btn lg primary"
+                      title="Send message"
+                      aria-label="Send message"
+                    >
+                      <span class="icon" aria-hidden="true">
+                        <svg viewBox="0 0 24 24">
+                          <path d="M12 19V5M5 12l7-7 7 7" />
+                        </svg>
+                      </span>
+                    </button>
+                  </div>
+                </div>
+              </form>
+            </div>
+          </section>
+
+          <!-- 3. COMPUTER MODE VIEW -->
+          <section
+            id="view-computer"
+            class="view-panel computer-view"
+            hidden
+            aria-label="Computer Mode"
+          >
+            <div class="view-topbar">
+              <div class="view-title-group">
+                <div class="orb-avatar lg">
+                  <img src="../assets/vex_orb_core.jpg" alt="VEX active" />
+                </div>
+                <div>
+                  <h1 id="computerTitle" class="headline-serif">
+                    macOS Desktop <em>Control</em>
+                  </h1>
+                  <p id="computerSubtitle" class="view-subtitle">
+                    Accessibility &amp; Screen Recording ready · Esc pauses or
+                    stops
+                  </p>
+                </div>
+              </div>
+
+              <div class="btn-group">
+                <button id="compShowNumbersBtn" type="button" class="pill-btn">
+                  <span>Show Numbers</span>
+                </button>
+                <button id="compHideNumbersBtn" type="button" class="pill-btn">
+                  <span>Hide Numbers</span>
+                </button>
+                <button id="compScreenshotBtn" type="button" class="pill-btn">
+                  <span>Capture Screen</span>
+                </button>
+                <button id="compPauseBtn" type="button" class="pill-btn">
+                  <span class="icon icon-md" aria-hidden="true">
+                    <svg viewBox="0 0 24 24">
+                      <rect x="6" y="5" width="4" height="14" rx="1" />
+                      <rect x="14" y="5" width="4" height="14" rx="1" />
+                    </svg>
+                  </span>
+                  <span>Pause</span>
+                </button>
+                <button id="compStopBtn" type="button" class="pill-btn danger">
+                  <span class="icon icon-md" aria-hidden="true">
+                    <svg viewBox="0 0 24 24">
+                      <rect
+                        x="6"
+                        y="6"
+                        width="12"
+                        height="12"
+                        rx="2"
+                        fill="currentColor"
+                      />
+                    </svg>
+                  </span>
+                  <span>Stop</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="desktop-stage">
+              <div class="sim-menubar">
+                <div class="sim-menubar-items">
+                  <strong>VEX Computer Engine</strong>
+                  <span>Accessibility</span>
+                  <span>Screen Capture</span>
+                  <span>Input Guard</span>
+                </div>
+                <div id="computerClock" class="sim-menubar-items tabular-nums">
+                  <span>macOS Desktop</span>
+                </div>
+              </div>
+
+              <div class="desktop-live-shot">
+                <div id="computerIdlePreview" class="computer-empty-layout">
+                  <div class="computer-empty-banner">
+                    <span class="computer-empty-icon" aria-hidden="true">
+                      <span class="icon icon-lg">
+                        <svg viewBox="0 0 24 24">
+                          <rect x="3" y="4" width="18" height="12" rx="2" />
+                          <path d="M8 20h8M12 16v4" />
+                        </svg>
+                      </span>
+                    </span>
+                    <div>
+                      <div class="title-md">Desktop Preview Idle</div>
+                      <p class="view-subtitle">
+                        No active screenshot. Click Capture Screen or run a
+                        desktop command.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div class="sim-window">
+                    <div class="sim-window-bar">
+                      <span class="text-muted">Computer Control Status</span>
+                      <span id="computerStageTag" class="mono text-muted">
+                        Ready
+                      </span>
+                    </div>
+                    <div id="computerControlRows" class="sim-window-body">
+                      <div class="sim-row highlighted">
+                        <span>Native Mouse &amp; Keyboard Engine (Koffi)</span>
+                        <span class="text-primary mono">Ready</span>
+                      </div>
+                      <div class="sim-row">
+                        <span>Accessibility Control Inspection</span>
+                        <span id="compAxState" class="text-muted mono"
+                          >Checking…</span
+                        >
+                      </div>
+                      <div class="sim-row">
+                        <span>Screen Recording Capture</span>
+                        <span id="compScreenState" class="text-muted mono">
+                          Checking…
+                        </span>
+                      </div>
+                      <div class="sim-row">
+                        <span>Global Emergency Stop (Double Esc)</span>
+                        <span class="text-success mono"
+                          >Armed on execution</span
+                        >
+                      </div>
+                    </div>
+                  </div>
+                </div>
+                <img
+                  id="computerCapturedImg"
+                  class="captured-frame"
+                  alt="Captured macOS frame"
+                  hidden
+                />
+              </div>
+
+              <!-- Live Approval Banner (wired to review.js) -->
+              <article
+                id="computerApprovalCard"
+                class="approval-overlay"
+                hidden
+                aria-label="Action approval required"
+              >
+                <div class="approval-info">
+                  <span class="approval-badge">
+                    <span class="icon icon-lg" aria-hidden="true">
+                      <svg viewBox="0 0 24 24">
+                        <path
+                          d="M12 3 4 7v5c0 5 3.5 8.5 8 9 4.5-.5 8-4 8-9V7z"
+                        />
+                        <path d="m9 12 2 2 4-4" />
+                      </svg>
+                    </span>
+                  </span>
+                  <div>
+                    <h2 id="computerApprovalTitle" class="title-md">
+                      Approval Required
+                    </h2>
+                    <p id="computerApprovalDetails" class="view-subtitle">
+                      Review this desktop action before VEX executes it.
+                    </p>
+                  </div>
+                </div>
+                <div class="btn-group">
+                  <button id="computerDenyBtn" type="button" class="pill-btn">
+                    Deny
+                  </button>
+                  <button
+                    id="computerApproveBtn"
+                    type="button"
+                    class="pill-btn primary"
+                  >
+                    Approve Action
+                  </button>
+                </div>
+              </article>
+            </div>
+
+            <form id="computerCommandForm" class="compact-composer">
+              <input
+                id="computerCommandInput"
+                type="text"
+                placeholder="Run desktop command (e.g. scroll down, show numbers, open calculator, screenshot)..."
+                aria-label="Run desktop command"
+                autocomplete="off"
+              />
+              <button
+                type="submit"
+                class="circle-btn primary"
+                title="Execute command"
+                aria-label="Execute command"
+              >
+                <span class="icon icon-md" aria-hidden="true">
+                  <svg viewBox="0 0 24 24">
+                    <path d="M12 19V5M5 12l7-7 7 7" />
+                  </svg>
+                </span>
+              </button>
+            </form>
+          </section>
+
+          <!-- 4. STUDY MODE VIEW -->
+          <section
+            id="view-study"
+            class="view-panel study-view"
+            hidden
+            aria-label="Study Mode"
+          >
+            <div class="split-12">
+              <div class="col-7">
+                <div class="view-topbar">
+                  <div
+                    class="segment-tabs"
+                    role="tablist"
+                    aria-label="Document type"
+                  >
+                    <button
+                      type="button"
+                      class="segment-tab active"
+                      data-study-tab="pdf"
+                    >
+                      PDF Document
+                    </button>
+                    <button
+                      type="button"
+                      class="segment-tab"
+                      data-study-tab="pptx"
+                    >
+                      PPTX Slides
+                    </button>
+                    <button
+                      type="button"
+                      class="segment-tab"
+                      data-study-tab="docx"
+                    >
+                      DOCX Notes
+                    </button>
+                  </div>
+                  <div class="btn-group">
+                    <button
+                      id="studyOpenDocBtn"
+                      type="button"
+                      class="pill-btn sm"
+                    >
+                      Open File…
+                    </button>
+                    <span
+                      id="studyPageMeta"
+                      class="mono text-muted tabular-nums"
+                    >
+                      UI Preview
+                    </span>
+                  </div>
+                </div>
+
+                <div class="placeholder-notice">
+                  <span id="studyStatusNotice">
+                    UI Placeholder · Local PDF/PPTX/DOCX parsing &amp; citation
+                    RAG will be connected in the Study backend phase.
+                  </span>
+                </div>
+
+                <article class="reader-surface glass-specular">
+                  <div class="card-header">
+                    <div>
+                      <span
+                        id="studyDocKind"
+                        class="inspector-label text-secondary"
+                      >
+                        Sample Document Preview
+                      </span>
+                      <h1 id="studyDocTitle" class="headline-serif lg">
+                        Grouped-Query <em>Attention</em> on Unified Memory
+                      </h1>
+                    </div>
+                    <button
+                      id="studySaveNoteBtn"
+                      type="button"
+                      class="pill-btn sm"
+                    >
+                      Save Note
+                    </button>
+                  </div>
+
+                  <p id="studyDocBody1" class="msg-vex-text">
+                    Standard multi-head attention scales key-value (KV) cache
+                    memory linearly with context length and head count. On
+                    unified-memory laptops with strict RAM ceilings, this
+                    bottleneck limits concurrent background tasks.
+                  </p>
+                  <blockquote id="studyDocQuote" class="reader-quote">
+                    Grouped-Query Attention (GQA) shares a single key and value
+                    projection across groups of query heads, reducing KV cache
+                    footprint while preserving local reasoning accuracy.
+                  </blockquote>
+                  <p id="studyDocBody2" class="msg-vex-text">
+                    Select a local PDF, PowerPoint, or Word file via Open File…
+                    to inspect file metadata here while full document extraction
+                    is prepared.
+                  </p>
+                </article>
+
+                <div class="btn-group">
+                  <button
+                    type="button"
+                    class="pill-btn study-quick-btn"
+                    data-study-prompt="Summarise the selected document section concisely."
+                  >
+                    Summarise Chapter
+                  </button>
+                  <button
+                    type="button"
+                    class="pill-btn study-quick-btn"
+                    data-study-prompt="Explain the highlighted concept in simple terms."
+                  >
+                    Explain Selection
+                  </button>
+                  <button
+                    type="button"
+                    class="pill-btn study-quick-btn"
+                    data-study-prompt="Draft 3 review flashcards from this study excerpt."
+                  >
+                    Generate Flashcards
+                  </button>
+                </div>
+              </div>
+
+              <div class="col-5 chat-column">
+                <div class="card-header">
+                  <h2 class="title-md">Document Q&amp;A</h2>
+                  <span class="inspector-label">Assistant</span>
+                </div>
+                <div id="studyChatFeed" class="conversation-feed">
+                  <div class="msg-vex-row">
+                    <div class="orb-avatar sm">
+                      <img src="../assets/vex_orb_core.jpg" alt="VEX" />
+                    </div>
+                    <div class="msg-vex-body">
+                      <p class="msg-vex-text">
+                        Study workspace is ready. General questions use your
+                        configured provider; local PDF/PPTX/DOCX indexing is
+                        marked as a UI placeholder until the Study backend is
+                        added.
+                      </p>
+                    </div>
+                  </div>
+                </div>
+                <form id="studyComposerForm" class="compact-composer">
+                  <input
+                    id="studyPromptInput"
+                    type="text"
+                    placeholder="Ask about this document..."
+                    aria-label="Ask about this document"
+                    autocomplete="off"
+                  />
+                  <button
+                    type="submit"
+                    class="circle-btn primary"
+                    aria-label="Send study question"
+                  >
+                    <span class="icon icon-md" aria-hidden="true">
+                      <svg viewBox="0 0 24 24">
+                        <path d="M12 19V5M5 12l7-7 7 7" />
+                      </svg>
+                    </span>
+                  </button>
+                </form>
+              </div>
+            </div>
+          </section>
+
+          <!-- 5. DEVELOPER MODE VIEW -->
+          <section
+            id="view-developer"
+            class="view-panel developer-view"
+            hidden
+            aria-label="Developer Mode"
+          >
+            <div class="view-topbar">
+              <div class="view-title-group">
+                <button id="devSelectFolderBtn" type="button" class="pill-btn">
+                  <span class="icon icon-md text-primary" aria-hidden="true">
+                    <svg viewBox="0 0 24 24">
+                      <path
+                        d="M3 6a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"
+                      />
+                    </svg>
+                  </span>
+                  <span id="devFolderLabel">Select Project Folder…</span>
+                </button>
+                <button id="devSelectFileBtn" type="button" class="pill-btn">
+                  <span id="devFileLabel" class="mono">Open File…</span>
+                </button>
+              </div>
+              <button
+                id="devRunTestsBtn"
+                type="button"
+                class="pill-btn primary"
+                title="Placeholder until Developer task runner is wired"
+              >
+                <span>Run Tests (Placeholder)</span>
+              </button>
+            </div>
+
+            <div class="split-12">
+              <section class="col-6 code-panel" aria-label="Code context">
+                <header class="code-header">
+                  <span id="devCodeTitle" class="mono">
+                    No file opened · Sample preview
+                  </span>
+                  <span id="devCodeMeta" class="inspector-label text-warning">
+                    Read-only preview
+                  </span>
+                </header>
+                <div id="devCodeBody" class="code-body">
+                  <div class="code-line">
+                    <span class="code-line-num">1</span
+                    ><span
+                      >// Select a project folder or file to inspect real source
+                      lines.</span
+                    >
+                  </div>
+                  <div class="code-line">
+                    <span class="code-line-num">2</span
+                    ><span
+                      >// Automated patching &amp; terminal test execution are
+                      UI placeholders.</span
+                    >
+                  </div>
+                </div>
+                <footer class="code-footer">
+                  <span id="devFooterStatus" class="mono text-muted">
+                    Ready · Read-only code context
+                  </span>
+                  <span class="mono text-muted">UTF-8</span>
+                </footer>
+              </section>
+
+              <section
+                class="col-6 chat-column glass-specular"
+                aria-label="Developer assistant"
+              >
+                <div class="card-header">
+                  <h2 class="title-md">Developer Assistant</h2>
+                  <span class="inspector-label">Code Q&amp;A</span>
+                </div>
+                <div id="devChatFeed" class="conversation-feed">
+                  <div class="msg-vex-row">
+                    <div class="orb-avatar sm">
+                      <img src="../assets/vex_orb_core.jpg" alt="VEX" />
+                    </div>
+                    <div class="msg-vex-body">
+                      <p class="msg-vex-text">
+                        Select a project directory or open a source file to
+                        inspect code context. Automated patch application and
+                        test execution buttons are placeholders; questions in
+                        the composer route to your configured assistant.
+                      </p>
+                    </div>
+                  </div>
+                </div>
+                <form id="devComposerForm" class="compact-composer">
+                  <input
+                    id="devPromptInput"
+                    type="text"
+                    placeholder="Ask VEX about this codebase..."
+                    aria-label="Ask VEX about this codebase"
+                    autocomplete="off"
+                  />
+                  <button
+                    type="submit"
+                    class="circle-btn primary"
+                    aria-label="Send developer prompt"
+                  >
+                    <span class="icon icon-md" aria-hidden="true">
+                      <svg viewBox="0 0 24 24">
+                        <path d="M12 19V5M5 12l7-7 7 7" />
+                      </svg>
+                    </span>
+                  </button>
+                </form>
+              </section>
+            </div>
+          </section>
+
+          <!-- 6. SETTINGS VIEW -->
+          <section
+            id="view-settings"
+            class="view-panel settings-view"
+            hidden
+            aria-label="Settings"
+          >
+            <div class="split-12">
+              <nav class="col-3" aria-label="Settings sections">
+                <h1 class="headline-serif lg" style="margin: 0 0 12px 8px">
+                  Settings
+                </h1>
+                <button
+                  type="button"
+                  class="settings-nav-btn"
+                  data-settings-tab="general"
+                >
+                  <span>General</span>
+                </button>
+                <button
+                  type="button"
+                  class="settings-nav-btn"
+                  data-settings-tab="models"
+                >
+                  <span>AI Models</span>
+                </button>
+                <button
+                  type="button"
+                  class="settings-nav-btn active"
+                  data-settings-tab="memory"
+                >
+                  <span>Memory &amp; Performance</span>
+                </button>
+                <button
+                  type="button"
+                  class="settings-nav-btn"
+                  data-settings-tab="voice"
+                >
+                  <span>Voice</span>
+                </button>
+                <button
+                  type="button"
+                  class="settings-nav-btn"
+                  data-settings-tab="permissions"
+                >
+                  <span>Permissions</span>
+                </button>
+                <button
+                  type="button"
+                  class="settings-nav-btn"
+                  data-settings-tab="storage"
+                >
+                  <span>Storage</span>
+                </button>
+                <button
+                  type="button"
+                  class="settings-nav-btn"
+                  data-settings-tab="privacy"
+                >
+                  <span>Privacy</span>
+                </button>
+              </nav>
+
+              <div class="col-9">
+                <!-- Memory & Performance -->
+                <div
+                  id="settings-tab-memory"
+                  class="nav-group"
+                  style="gap: 20px"
+                >
+                  <section class="glass-card glass-specular">
+                    <div class="card-header">
+                      <div>
+                        <h2 class="headline-serif">
+                          Combined Memory <em>Budget</em>
+                        </h2>
+                        <p class="view-subtitle">
+                          Conservative estimate across Electron, Ollama, and
+                          active model residency (5.5 GB warning · 6.4 GB hard
+                          limit).
+                        </p>
+                      </div>
+                      <div style="text-align: right">
+                        <span id="memTotalLabel" class="title-lg tabular-nums">
+                          -- / 6.4 GB (Est.)
+                        </span>
+                        <p
+                          id="memStatusText"
+                          class="inspector-label text-success"
+                          style="margin: 4px 0 0"
+                        >
+                          Sampling system &amp; Ollama memory…
+                        </p>
+                      </div>
+                    </div>
+
+                    <div class="segmented-mem-bar">
+                      <div
+                        id="memShellBar"
+                        class="progress-fill secondary"
+                        style="width: 4%"
+                        title="VEX Electron Footprint"
+                      ></div>
+                      <div
+                        id="memLlmBar"
+                        class="progress-fill"
+                        style="width: 0%"
+                        title="Ollama / Active Model Workload"
+                      ></div>
+                      <div
+                        class="mem-threshold-marker"
+                        title="5.5 GB Warning Threshold"
+                      ></div>
+                    </div>
+
+                    <div class="card-header">
+                      <span
+                        id="memShellLegend"
+                        class="inspector-label tabular-nums"
+                      >
+                        Electron: -- MB · Ollama: -- · macOS Free: --%
+                      </span>
+                      <span class="inspector-label text-warning tabular-nums">
+                        Warning at 5.5 GB · Hard limit 6.4 GB
+                      </span>
+                    </div>
+
+                    <div id="memAlertBanner" class="warning-banner" hidden>
+                      <span
+                        id="memAlertMessage"
+                        class="view-subtitle"
+                        style="color: var(--vex-on-surface)"
+                      ></span>
+                      <button
+                        id="memEmergencyUnloadBtn"
+                        type="button"
+                        class="pill-btn sm danger"
+                      >
+                        Unload Model
+                      </button>
+                    </div>
+                  </section>
+
+                  <section class="glass-card">
+                    <div class="card-header">
+                      <h2 class="title-lg">
+                        Memory Breakdown (Anti-Double-Count Estimate)
+                      </h2>
+                      <span id="memPolicyChip" class="status-chip ready"
+                        >1 Model Max</span
+                      >
+                    </div>
+                    <div class="settings-field-row">
+                      <div>
+                        <strong class="title-md">VEX Electron Footprint</strong>
+                        <p id="memElectronDetail" class="view-subtitle">
+                          Main + renderer + helper processes
+                        </p>
+                      </div>
+                      <span
+                        id="memLiveChip"
+                        class="status-chip ready tabular-nums"
+                      >
+                        --
+                      </span>
+                    </div>
+                    <div class="settings-field-row">
+                      <div>
+                        <strong class="title-md"
+                          >Ollama Process Footprint</strong
+                        >
+                        <p id="memOllamaProcDetail" class="view-subtitle">
+                          Local Ollama server &amp; runner processes
+                        </p>
+                      </div>
+                      <span
+                        id="memOllamaProcChip"
+                        class="status-chip tabular-nums"
+                      >
+                        Not running
+                      </span>
+                    </div>
+                    <div class="settings-field-row">
+                      <div>
+                        <strong class="title-md"
+                          >Model Residency (/api/ps)</strong
+                        >
+                        <p id="memModelResidencyDetail" class="view-subtitle">
+                          No model loaded in Ollama memory
+                        </p>
+                      </div>
+                      <span
+                        id="memModelResidencyChip"
+                        class="status-chip tabular-nums"
+                      >
+                        Unloaded
+                      </span>
+                    </div>
+                    <div class="settings-field-row">
+                      <div>
+                        <strong class="title-md">macOS Memory Pressure</strong>
+                        <p id="memPressureDetail" class="view-subtitle">
+                          Apple M4 unified memory availability
+                        </p>
+                      </div>
+                      <span
+                        id="memPressureChip"
+                        class="status-chip ready tabular-nums"
+                      >
+                        Normal
+                      </span>
+                    </div>
+                    <p
+                      class="view-subtitle"
+                      style="margin: 10px 0 0; font-size: 11px"
+                    >
+                      Apple Silicon shares unified CPU/GPU memory. VEX takes
+                      max(Ollama process, /api/ps residency) + Electron
+                      footprint as a conservative estimate; never treated as a
+                      hardware quota.
+                    </p>
+                  </section>
+                </div>
+
+                <!-- General -->
+                <div
+                  id="settings-tab-general"
+                  hidden
+                  class="nav-group"
+                  style="gap: 20px"
+                >
+                  <section class="glass-card glass-specular">
+                    <div class="card-header">
+                      <h2 class="title-lg">General Preferences</h2>
+                      <button
+                        id="wsQuitBtn"
+                        type="button"
+                        class="pill-btn danger sm"
+                      >
+                        Quit VEX
+                      </button>
+                    </div>
+
+                    <div class="settings-field-row">
+                      <div>
+                        <label for="wsShortcut" class="title-md"
+                          >Quick Bar Shortcut</label
+                        >
+                        <p class="view-subtitle">
+                          Global shortcut to show or hide the floating quick-bar
+                        </p>
+                      </div>
+                      <span id="wsShortcut" class="pill-btn sm mono"
+                        >Ctrl + Space</span
+                      >
+                    </div>
+
+                    <div class="settings-field-row">
+                      <div>
+                        <label for="wsStartAtLogin" class="title-md"
+                          >Start at login</label
+                        >
+                        <p class="view-subtitle">
+                          Available in the packaged VEX application
+                        </p>
+                      </div>
+                      <input
+                        id="wsStartAtLogin"
+                        type="checkbox"
+                        class="vex-checkbox"
+                      />
+                    </div>
+
+                    <div class="settings-field-row">
+                      <div>
+                        <label for="wsPointerMode" class="title-md"
+                          >Pointer tolerance</label
+                        >
+                        <p class="view-subtitle">
+                          Movement threshold that pauses automated control
+                        </p>
+                      </div>
+                      <select id="wsPointerMode" class="vex-select">
+                        <option value="sensitive">Sensitive · 5 px</option>
+                        <option value="standard">Standard · 10 px</option>
+                        <option value="controller">Controller · 16 px</option>
+                      </select>
+                    </div>
+
+                    <div class="settings-field-row">
+                      <div>
+                        <label for="wsSlow" class="title-md"
+                          >Slower mouse movement</label
+                        >
+                        <p class="view-subtitle">
+                          Animate pointer transitions across frames
+                        </p>
+                      </div>
+                      <input id="wsSlow" type="checkbox" class="vex-checkbox" />
+                    </div>
+
+                    <div class="settings-field-row">
+                      <div>
+                        <label for="wsLanguage" class="title-md"
+                          >Language</label
+                        >
+                        <p class="view-subtitle">
+                          Applies to commands, labels, and replies
+                        </p>
+                      </div>
+                      <select id="wsLanguage" class="vex-select"></select>
+                    </div>
+
+                    <div
+                      style="
+                        display: flex;
+                        flex-direction: column;
+                        gap: 8px;
+                        padding-top: 12px;
+                      "
+                    >
+                      <label for="wsPreferences" class="title-md">
+                        Custom instructions
+                      </label>
+                      <textarea
+                        id="wsPreferences"
+                        class="vex-textarea"
+                        maxlength="3000"
+                        placeholder="How should VEX work with you?"
+                      ></textarea>
+                    </div>
+                  </section>
+                </div>
+
+                <!-- AI Models -->
+                <div
+                  id="settings-tab-models"
+                  hidden
+                  class="nav-group"
+                  style="gap: 20px"
+                >
+                  <section class="glass-card glass-specular">
+                    <div class="card-header">
+                      <h2 class="title-lg">
+                        Local &amp; Provider Configuration
+                      </h2>
+                      <button
+                        id="wsRescanModelsBtn"
+                        type="button"
+                        class="pill-btn sm"
+                      >
+                        Refresh Local Services
+                      </button>
+                    </div>
+
+                    <div class="settings-field-row">
+                      <div>
+                        <label for="wsProvider" class="title-md"
+                          >Provider</label
+                        >
+                        <p id="wsProviderHint" class="view-subtitle">
+                          Select local Ollama, Studio, MiniCPM, or an existing
+                          provider
+                        </p>
+                      </div>
+                      <select id="wsProvider" class="vex-select">
+                        <optgroup label="Local on this Mac">
+                          <option value="ollama">Ollama (Local)</option>
+                          <option value="studio">MonstarX Studio</option>
+                          <option value="minicpm">MiniCPM Live</option>
+                        </optgroup>
+                        <optgroup label="Configured Providers">
+                          <option value="chatgpt">ChatGPT · Codex</option>
+                          <option value="gemini">Gemini Live · Google</option>
+                          <option value="routerlive">
+                            Gemini Live · OpenRouter
+                          </option>
+                          <option value="api">OpenAI API · Realtime</option>
+                          <option value="openrouter">OpenRouter API</option>
+                          <option value="trustedrouter">
+                            TrustedRouter API
+                          </option>
+                          <option value="vercel">Vercel AI Gateway</option>
+                          <option value="deepseek">DeepSeek API</option>
+                          <option value="custom">OpenAI-compatible API</option>
+                        </optgroup>
+                      </select>
+                    </div>
+
+                    <div id="wsModelRow" class="settings-field-row">
+                      <div>
+                        <label for="wsModelSelect" class="title-md"
+                          >Model</label
+                        >
+                        <p id="wsLocalStatusText" class="view-subtitle">
+                          Check installed local models
+                        </p>
+                      </div>
+                      <div style="display: flex; gap: 8px; align-items: center">
+                        <select id="wsModelSelect" class="vex-select"></select>
+                        <input
+                          id="wsCustomModelInput"
+                          type="text"
+                          class="vex-input"
+                          placeholder="Model ID"
+                          hidden
+                        />
+                      </div>
+                    </div>
+
+                    <div id="wsBaseUrlRow" class="settings-field-row" hidden>
+                      <div>
+                        <label for="wsBaseUrlInput" class="title-md"
+                          >Base URL</label
+                        >
+                        <p class="view-subtitle">OpenAI-compatible endpoint</p>
+                      </div>
+                      <input
+                        id="wsBaseUrlInput"
+                        type="text"
+                        class="vex-input"
+                        placeholder="http://127.0.0.1:8000/v1"
+                      />
+                    </div>
+
+                    <div id="wsKeyRow" class="settings-field-row" hidden>
+                      <div>
+                        <label for="wsKeyInput" class="title-md">API Key</label>
+                        <p id="wsKeyStatus" class="view-subtitle">
+                          Encrypted with macOS Keychain via safeStorage
+                        </p>
+                      </div>
+                      <input
+                        id="wsKeyInput"
+                        type="password"
+                        class="vex-input"
+                        placeholder="Leave blank if unchanged"
+                        autocomplete="off"
+                      />
+                    </div>
+
+                    <div class="card-header" style="padding-top: 8px">
+                      <span id="wsSaveStatus" class="view-subtitle"></span>
+                      <button
+                        id="wsSaveConfigBtn"
+                        type="button"
+                        class="pill-btn primary"
+                      >
+                        Save Configuration
+                      </button>
+                    </div>
+                  </section>
+
+                  <section class="glass-card">
+                    <h2 class="title-lg">Desktop Agent Models</h2>
+                    <p class="view-subtitle">
+                      Use two distinct installed Ollama models. VEX loads them
+                      sequentially. Chat and voice settings are separate.
+                    </p>
+
+                    <fieldset>
+                      <legend>Planner</legend>
+                      <label for="wsDecisionPlannerModel"
+                        >Installed model tag</label
+                      >
+                      <input
+                        id="wsDecisionPlannerModel"
+                        type="text"
+                        class="vex-input"
+                        autocomplete="off"
+                      />
+                      <label for="wsDecisionPlannerContext"
+                        >Context tokens</label
+                      >
+                      <input
+                        id="wsDecisionPlannerContext"
+                        type="number"
+                        min="1024"
+                        max="8192"
+                        class="vex-input"
+                        value="2048"
+                      />
+                      <label for="wsDecisionPlannerTemp">Temperature</label>
+                      <input
+                        id="wsDecisionPlannerTemp"
+                        type="number"
+                        min="0"
+                        max="1"
+                        step="0.1"
+                        class="vex-input"
+                        value="0"
+                      />
+                      <label for="wsDecisionPlannerTimeout">Timeout (ms)</label>
+                      <input
+                        id="wsDecisionPlannerTimeout"
+                        type="number"
+                        min="1000"
+                        max="90000"
+                        class="vex-input"
+                        value="25000"
+                      />
+                    </fieldset>
+
+                    <fieldset>
+                      <legend>Verifier</legend>
+                      <label for="wsDecisionVerifierModel"
+                        >Installed model tag</label
+                      >
+                      <input
+                        id="wsDecisionVerifierModel"
+                        type="text"
+                        class="vex-input"
+                        autocomplete="off"
+                      />
+                      <label for="wsDecisionVerifierContext"
+                        >Context tokens</label
+                      >
+                      <input
+                        id="wsDecisionVerifierContext"
+                        type="number"
+                        min="1024"
+                        max="8192"
+                        class="vex-input"
+                        value="2048"
+                      />
+                      <label for="wsDecisionVerifierTemp">Temperature</label>
+                      <input
+                        id="wsDecisionVerifierTemp"
+                        type="number"
+                        min="0"
+                        max="1"
+                        step="0.1"
+                        class="vex-input"
+                        value="0"
+                      />
+                      <label for="wsDecisionVerifierTimeout"
+                        >Timeout (ms)</label
+                      >
+                      <input
+                        id="wsDecisionVerifierTimeout"
+                        type="number"
+                        min="1000"
+                        max="90000"
+                        class="vex-input"
+                        value="25000"
+                      />
+                    </fieldset>
+                    <button
+                      id="wsSaveDecisionModels"
+                      type="button"
+                      class="pill-btn primary"
+                    >
+                      Save Agent Models
+                    </button>
+                    <span
+                      id="wsDecisionStatus"
+                      role="status"
+                      class="view-subtitle"
+                    ></span>
+                  </section>
+                  <section id="wsOllamaLifecycleCard" class="glass-card">
+                    <div class="card-header">
+                      <h2 class="title-lg">
+                        Local Ollama Runtime &amp; Lifecycle
+                      </h2>
+                      <span id="wsLifecycleChip" class="status-chip">IDLE</span>
+                    </div>
+                    <div class="settings-field-row">
+                      <div>
+                        <strong class="title-md">Connection Status</strong>
+                        <p id="wsOllamaConnText" class="view-subtitle">
+                          Checking 127.0.0.1:11434…
+                        </p>
+                      </div>
+                      <span id="wsOllamaConnChip" class="status-chip"
+                        >Checking</span
+                      >
+                    </div>
+                    <div class="settings-field-row">
+                      <div>
+                        <strong class="title-md">Model Memory Control</strong>
+                        <p id="wsLifecycleDetail" class="view-subtitle">
+                          Only one Ollama model may reside in memory at a time
+                        </p>
+                      </div>
+                      <div style="display: flex; gap: 8px; flex-wrap: wrap">
+                        <button
+                          id="wsLoadModelBtn"
+                          type="button"
+                          class="pill-btn sm primary"
+                        >
+                          Load Model
+                        </button>
+                        <button
+                          id="wsUnloadModelBtn"
+                          type="button"
+                          class="pill-btn sm"
+                        >
+                          Unload Model
+                        </button>
+                      </div>
+                    </div>
+                    <p
+                      id="wsLifecycleActionNote"
+                      class="view-subtitle"
+                      style="margin: 8px 0 0"
+                    ></p>
+                    <div
+                      id="wsInstalledModelsList"
+                      class="installed-models-list"
+                    ></div>
+                  </section>
+                </div>
+
+                <!-- Voice -->
+                <div
+                  id="settings-tab-voice"
+                  hidden
+                  class="nav-group"
+                  style="gap: 20px"
+                >
+                  <section class="glass-card glass-specular">
+                    <div class="card-header">
+                      <h2 class="title-lg">Voice &amp; Local Whisper</h2>
+                      <button
+                        id="wsCheckWhisperBtn"
+                        type="button"
+                        class="pill-btn sm"
+                      >
+                        Check Whisper
+                      </button>
+                    </div>
+
+                    <div class="settings-field-row">
+                      <div>
+                        <strong class="title-md">Local Whisper Server</strong>
+                        <p id="wsWhisperStatus" class="view-subtitle">
+                          127.0.0.1:8178 · Not checked yet
+                        </p>
+                      </div>
+                      <span id="wsWhisperChip" class="status-chip"
+                        >Unknown</span
+                      >
+                    </div>
+
+                    <div class="settings-field-row">
+                      <div>
+                        <label for="wsAutoListen" class="title-md">
+                          Listen automatically on launch
+                        </label>
+                        <p class="view-subtitle">
+                          Requires microphone access and a voice-ready provider
+                        </p>
+                      </div>
+                      <input
+                        id="wsAutoListen"
+                        type="checkbox"
+                        class="vex-checkbox"
+                      />
+                    </div>
+                  </section>
+                </div>
+
+                <!-- Permissions -->
+                <div
+                  id="settings-tab-permissions"
+                  hidden
+                  class="nav-group"
+                  style="gap: 20px"
+                >
+                  <section class="glass-card glass-specular">
+                    <div class="card-header">
+                      <h2 class="title-lg">
+                        macOS Permissions &amp; Safeguards
+                      </h2>
+                      <button
+                        id="wsRefreshPermsBtn"
+                        type="button"
+                        class="pill-btn sm"
+                      >
+                        Recheck All
+                      </button>
+                    </div>
+
+                    <div class="settings-field-row">
+                      <div>
+                        <strong class="title-md">Accessibility Control</strong>
+                        <p class="view-subtitle">
+                          Required for mouse, keyboard, and macOS control
+                          inspection
+                        </p>
+                      </div>
+                      <button
+                        id="wsPermInputBtn"
+                        type="button"
+                        class="pill-btn sm"
+                      >
+                        Checking…
+                      </button>
+                    </div>
+
+                    <div class="settings-field-row">
+                      <div>
+                        <strong class="title-md">Screen Recording</strong>
+                        <p class="view-subtitle">
+                          Required for screenshot capture and visual screen
+                          tasks
+                        </p>
+                      </div>
+                      <button
+                        id="wsPermScreenBtn"
+                        type="button"
+                        class="pill-btn sm"
+                      >
+                        Checking…
+                      </button>
+                    </div>
+
+                    <div class="settings-field-row">
+                      <div>
+                        <strong class="title-md">Microphone</strong>
+                        <p class="view-subtitle">
+                          Optional · Needed only for voice commands
+                        </p>
+                      </div>
+                      <button
+                        id="wsPermMicBtn"
+                        type="button"
+                        class="pill-btn sm"
+                      >
+                        Checking…
+                      </button>
+                    </div>
+
+                    <div class="settings-field-row">
+                      <div>
+                        <label for="wsReviewMode" class="title-md"
+                          >Action approval</label
+                        >
+                        <p class="view-subtitle">
+                          Confirm desktop actions before execution
+                        </p>
+                      </div>
+                      <select id="wsReviewMode" class="vex-select">
+                        <option value="all">Ask for every action</option>
+                        <option value="clicks">Ask for clicks only</option>
+                        <option value="never">Never ask</option>
+                      </select>
+                    </div>
+
+                    <div class="settings-field-row">
+                      <div>
+                        <label for="wsShareControls" class="title-md">
+                          Share control names with model
+                        </label>
+                        <p class="view-subtitle">
+                          Include accessibility control labels with screen
+                          requests
+                        </p>
+                      </div>
+                      <input
+                        id="wsShareControls"
+                        type="checkbox"
+                        class="vex-checkbox"
+                      />
+                    </div>
+                  </section>
+                </div>
+
+                <!-- Storage -->
+                <div
+                  id="settings-tab-storage"
+                  hidden
+                  class="nav-group"
+                  style="gap: 20px"
+                >
+                  <section class="glass-card glass-specular">
+                    <div class="card-header">
+                      <h2 class="title-lg">Local Storage &amp; Persistence</h2>
+                      <span class="status-chip ready">Local-only</span>
+                    </div>
+                    <div class="settings-field-row">
+                      <div>
+                        <strong class="title-md">App Data Directory</strong>
+                        <p id="wsUserDataPath" class="view-subtitle mono">--</p>
+                      </div>
+                      <span id="wsUserDataSize" class="status-chip tabular-nums"
+                        >--</span
+                      >
+                    </div>
+                    <div class="settings-field-row">
+                      <div>
+                        <strong class="title-md"
+                          >SQLite Conversation Database</strong
+                        >
+                        <p id="wsDbPath" class="view-subtitle mono">--</p>
+                      </div>
+                      <div style="display: flex; gap: 8px; align-items: center">
+                        <span id="wsDbIntegrity" class="status-chip ready"
+                          >--</span
+                        >
+                        <span id="wsDbSize" class="status-chip tabular-nums"
+                          >--</span
+                        >
+                      </div>
+                    </div>
+                    <div class="settings-field-row">
+                      <div>
+                        <strong class="title-md"
+                          >Ollama Model Storage (OLLAMA_MODELS)</strong
+                        >
+                        <p id="wsOllamaModelsPath" class="view-subtitle mono">
+                          --
+                        </p>
+                      </div>
+                      <div style="display: flex; gap: 8px; align-items: center">
+                        <span id="wsOllamaStorageBadge" class="status-chip"
+                          >--</span
+                        >
+                        <span
+                          id="wsOllamaModelsSize"
+                          class="status-chip tabular-nums"
+                          >--</span
+                        >
+                      </div>
+                    </div>
+                  </section>
+                </div>
+
+                <!-- Privacy -->
+                <div
+                  id="settings-tab-privacy"
+                  hidden
+                  class="nav-group"
+                  style="gap: 20px"
+                >
+                  <section class="glass-card glass-specular">
+                    <h2 class="title-lg">Local-First Privacy Guarantees</h2>
+                    <div class="settings-field-row">
+                      <div>
+                        <strong class="title-md"
+                          >Zero Runtime Cloud UI Dependencies</strong
+                        >
+                        <p class="view-subtitle">
+                          All styles, icons, and assets load locally inside
+                          Electron
+                        </p>
+                      </div>
+                      <span class="status-chip ready">Enforced</span>
+                    </div>
+                    <div class="settings-field-row">
+                      <div>
+                        <strong class="title-md"
+                          >Local Ollama Verification</strong
+                        >
+                        <p class="view-subtitle">
+                          Remote/cloud Ollama models are rejected in local mode
+                        </p>
+                      </div>
+                      <span class="status-chip ready">Enforced</span>
+                    </div>
+                    <div class="settings-field-row">
+                      <div>
+                        <strong class="title-md"
+                          >Action Approval &amp; Input Guard</strong
+                        >
+                        <p class="view-subtitle">
+                          Pointer movement, focus change, or Esc immediately
+                          pauses control
+                        </p>
+                      </div>
+                      <span class="status-chip ready">Active</span>
+                    </div>
+                  </section>
+
+                  <section class="glass-card">
+                    <div class="card-header">
+                      <div>
+                        <h2 class="title-lg">Approved Long-Term Memory</h2>
+                        <p class="view-subtitle">
+                          Only explicitly approved notes are stored. Passwords,
+                          OTPs, PINs, keys, cards, and screenshots are blocked.
+                        </p>
+                      </div>
+                      <button
+                        id="wsRefreshMemoriesBtn"
+                        type="button"
+                        class="pill-btn sm"
+                      >
+                        Refresh
+                      </button>
+                    </div>
+                    <div id="wsMemoryList" class="installed-models-list">
+                      <span class="recent-empty">No saved memories yet</span>
+                    </div>
+                  </section>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- 7. TASKS & ACTIVITY VIEW -->
+          <section
+            id="view-tasks"
+            class="view-panel settings-view"
+            hidden
+            aria-label="Tasks & Activity"
+          >
+            <div class="nav-group" style="gap: 20px; max-width: 980px">
+              <section class="glass-card glass-specular">
+                <div class="card-header">
+                  <div>
+                    <h1 class="headline-serif lg">
+                      Tasks &amp; <em>Activity</em>
+                    </h1>
+                    <p id="tasksActiveGoal" class="view-subtitle">
+                      No active desktop agent task
+                    </p>
+                  </div>
+                  <span id="tasksStatusBadge" class="status-chip">IDLE</span>
+                </div>
+
+                <div class="card-header" style="margin-top: 4px">
+                  <span
+                    id="tasksStepCounter"
+                    class="inspector-label tabular-nums"
+                  >
+                    Step 0 / 0
+                  </span>
+                  <span id="tasksActiveApp" class="inspector-label">
+                    Active app: —
+                  </span>
+                </div>
+
+                <div class="progress-track" style="margin: 8px 0 12px">
+                  <div
+                    id="tasksProgressFill"
+                    class="progress-fill"
+                    style="width: 0%"
+                  ></div>
+                </div>
+
+                <div style="display: flex; gap: 8px; flex-wrap: wrap">
+                  <button
+                    id="tasksPauseBtn"
+                    type="button"
+                    class="pill-btn sm"
+                    disabled
+                  >
+                    Pause
+                  </button>
+                  <button
+                    id="tasksResumeBtn"
+                    type="button"
+                    class="pill-btn sm primary"
+                    disabled
+                  >
+                    Resume
+                  </button>
+                  <button
+                    id="tasksStopBtn"
+                    type="button"
+                    class="pill-btn sm danger"
+                    disabled
+                  >
+                    Stop
+                  </button>
+                  <button
+                    id="tasksCancelBtn"
+                    type="button"
+                    class="pill-btn sm"
+                    disabled
+                  >
+                    Cancel
+                  </button>
+                </div>
+
+                <div
+                  id="tasksApprovalBanner"
+                  class="warning-banner"
+                  hidden
+                  style="margin-top: 14px"
+                >
+                  <div>
+                    <strong id="tasksApprovalReason" class="title-md"
+                      >Approval Required</strong
+                    >
+                    <p
+                      id="tasksApprovalDetails"
+                      class="view-subtitle"
+                      style="margin: 4px 0 0"
+                    ></p>
+                  </div>
+                  <div style="display: flex; gap: 8px">
+                    <button
+                      id="tasksApproveBtn"
+                      type="button"
+                      class="pill-btn sm primary"
+                    >
+                      Approve
+                    </button>
+                    <button
+                      id="tasksDenyBtn"
+                      type="button"
+                      class="pill-btn sm danger"
+                    >
+                      Deny
+                    </button>
+                  </div>
+                </div>
+
+                <p
+                  id="tasksErrorBox"
+                  class="inspector-label text-error"
+                  hidden
+                  style="margin: 10px 0 0"
+                ></p>
+              </section>
+
+              <section class="glass-card">
+                <div class="card-header">
+                  <h2 class="title-lg">Execution Plan &amp; Steps</h2>
+                  <span id="tasksPlanCount" class="inspector-label tabular-nums"
+                    >0 steps</span
+                  >
+                </div>
+                <div id="tasksStepsList" class="step-list">
+                  <span class="recent-empty"
+                    >Run a desktop instruction from Home or Conversation to view
+                    step progress.</span
+                  >
+                </div>
+              </section>
+
+              <div class="split-12" style="flex: none">
+                <section class="col-6 glass-card">
+                  <h2 class="title-lg">Recent Actions &amp; Observations</h2>
+                  <div
+                    id="tasksRecentActions"
+                    class="nav-group mono text-muted"
+                    style="margin-top: 8px; font-size: 12px"
+                  >
+                    <span>No recent actions</span>
+                  </div>
+                </section>
+                <section class="col-6 glass-card">
+                  <h2 class="title-lg">Completed &amp; Past Tasks</h2>
+                  <div id="tasksHistoryList" class="installed-models-list">
+                    <span class="recent-empty">No completed tasks yet</span>
+                  </div>
+                </section>
+              </div>
+            </div>
+          </section>
+        </main>
+
+        <!-- Contextual Right Panel (hidden by default on Home & Settings) -->
+        <aside
+          id="rightInspector"
+          class="inspector"
+          hidden
+          aria-label="Contextual inspector"
+        >
+          <div class="inspector-head">
+            <h2 id="inspectorTitle" class="inspector-title">System Context</h2>
+            <span id="inspectorState" class="inspector-label text-success">
+              Idle
+            </span>
+          </div>
+
+          <article class="inspector-card">
+            <span id="inspectorPrimaryLabel" class="inspector-label">
+              Current Task
+            </span>
+            <p id="inspectorPrimaryValue" style="margin: 0">
+              Waiting for command
+            </p>
+          </article>
+
+          <article class="inspector-card">
+            <span class="inspector-label">Recent Actions</span>
+            <div id="inspectorActionLog" class="nav-group mono text-muted">
+              <span>No actions executed yet</span>
+            </div>
+          </article>
+
+          <article class="inspector-card pinned-bottom">
+            <div class="card-header">
+              <span class="inspector-label">Memory Budget</span>
+              <span
+                id="inspectorMemValue"
+                class="inspector-label tabular-nums"
+                style="color: var(--vex-on-surface)"
+              >
+                -- / 6.4 GB
+              </span>
+            </div>
+            <div class="progress-track">
+              <div
+                id="inspectorMemBar"
+                class="progress-fill"
+                style="width: 4%"
+              ></div>
+            </div>
+            <span id="inspectorMemNote" class="inspector-label">
+              Electron RSS live · Model tracking pending
+            </span>
+          </article>
+        </aside>
+      </div>
+    </div>
+
+    <script src="workspace.js"></script>
+  </body>
+</html>

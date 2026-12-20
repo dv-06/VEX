@@ -73,14 +73,26 @@ function fixture(t) {
     },
     AXIsProcessTrusted: () => state.trusted,
     AXUIElementCreateSystemWide: () => retain(desktop),
+    AXUIElementCreateApplication: (p) =>
+      state.createdApp === null
+        ? null
+        : retain(state.createdApp || { ...state.app, pid: p }),
     AXUIElementSetMessagingTimeout: (el, seconds) =>
-      +(el === desktop || seconds > 0.04),
+      +(el === desktop || seconds > 0.04 || el.timeoutError),
     AXUIElementGetPid(el, out) {
       out[0] = el.pid;
       return 0;
     },
     AXUIElementCopyAttributeValue(el, key, out) {
       state.onFocus?.();
+      if (key === "AXFocusedApplication" && state.focusedError != null) {
+        if (state.focusedOut !== undefined) {
+          out[0] = state.focusedOut ? retain(state.focusedOut) : null;
+        } else if (el[key] != null) {
+          out[0] = retain(el[key]);
+        }
+        return state.focusedError;
+      }
       return put(out, el[key]);
     },
     AXUIElementCopyMultipleAttributeValues(el, keys, _, out) {
@@ -118,7 +130,7 @@ function fixture(t) {
     adapter.dispose();
     assert.equal(refs.size, 0, "all copied and retained references released");
   });
-  return Object.assign(state, adapter, { button, add });
+  return Object.assign(state, adapter, { button, add, desktop });
 }
 
 function target(ax) {
@@ -163,10 +175,20 @@ test("macOS omits sensitive labels, fields, hidden and off-window controls", (t)
   ax.add({ AXTitle: "sk-private" });
   ax.add({ AXTitle: "Bearer abc" });
   ax.add({ AXWindow: { ...ax.win } });
+  ax.add({
+    AXTitle: "RootGroupChild",
+    AXPosition: { kind: 1, pair: [-600, 75.5] },
+    AXWindow: { pid: ax.app.pid, AXRole: "AXGroup", AXParent: ax.win },
+  });
+  ax.add({
+    AXTitle: "ForeignGroupChild",
+    AXPosition: { kind: 1, pair: [-500, 75.5] },
+    AXWindow: { pid: ax.app.pid, AXRole: "AXGroup", AXParent: { ...ax.win } },
+  });
   ax.add({ AXTitle: "Off screen", AXPosition: { kind: 1, pair: [1000, 0] } });
   assert.deepEqual(
     ax.snapshot().controls.map((c) => c.name),
-    ["Save"],
+    ["Save", "RootGroupChild"],
   );
   for (const { el, keys } of ax.reads) {
     assert.ok(!keys.includes("AXValue"));
@@ -270,4 +292,85 @@ test("macOS limits traversal and never presses non-buttons", (t) => {
   assert.equal(ax.matches(request), true);
   assert.equal(ax.press(request), false);
   assert.deepEqual(ax.performed, []);
+});
+
+test("macOS handles AXFocusedApplication -25212 with a valid element or AXUIElementCreateApplication fallback", (t) => {
+  const ax = fixture(t);
+  ax.focusedError = -25212;
+  const snap = ax.snapshot();
+  assert.ok(snap);
+  assert.equal(snap.controls.length, 1);
+  assert.equal(snap.controls[0].name, "Save");
+
+  // Unusable returned ref (timeout) with valid pid still succeeds via AXUIElementCreateApplication(pid)
+  ax.focusedOut = { pid: ax.app.pid, timeoutError: true };
+  const fallbackSnap = ax.snapshot();
+  assert.ok(fallbackSnap);
+  assert.equal(fallbackSnap.controls.length, 1);
+
+  // If AXUIElementCreateApplication returns null, a valid usable ref still succeeds
+  ax.createdApp = null;
+  ax.focusedOut = ax.app;
+  const directSnap = ax.snapshot();
+  assert.ok(directSnap);
+  assert.equal(directSnap.controls.length, 1);
+  ax.createdApp = undefined;
+
+  // Other errors or invalid element types are still rejected
+  ax.focusedOut = { pid: ax.app.pid };
+  ax.focusedError = -25204;
+  assert.equal(ax.snapshot(), null);
+
+  ax.focusedError = -25212;
+  ax.focusedOut = "not-an-element";
+  assert.equal(ax.snapshot(), null);
+
+  ax.focusedOut = null;
+  assert.equal(ax.snapshot(), null);
+});
+
+test("macOS AX maps text/search inputs and controlMap gates them behind includeInputs", (t) => {
+  const { controlMap } = require("../app/controls/map");
+  const ax = fixture(t);
+  ax.button.AXRole = "AXSearchField";
+  ax.button.AXTitle = "Search docs";
+  assert.equal(ax.snapshot().controls.length, 0);
+  const snap = ax.snapshot({ includeInputs: true });
+  assert.equal(snap.controls.length, 1);
+  assert.equal(snap.controls[0].role, "searchbox");
+
+  const bounds = { x: -800, y: 0, width: 800, height: 600 };
+  assert.equal(controlMap(snap, bounds).length, 0);
+  const withInputs = controlMap(snap, bounds, { includeInputs: true });
+  assert.equal(withInputs.length, 1);
+  assert.equal(withInputs[0].role, "searchbox");
+  assert.equal(withInputs[0].name, "Search docs");
+});
+
+test("macOS focus contract preserves identity and rejects secure controls and unavailable windows", (t) => {
+  const ax = fixture(t);
+  const first = ax.add({ AXRole: "AXTextField" });
+  const second = ax.add({ AXRole: "AXTextField" });
+  ax.desktop.AXFocusedUIElement = first;
+  const expected = ax.focus();
+  assert.equal(expected.editable, true);
+  assert.ok(expected.control);
+  assert.deepEqual(ax.focus(), expected);
+  ax.desktop.AXFocusedUIElement = second;
+  const changed = ax.focus();
+  assert.equal(changed.window, expected.window);
+  assert.notEqual(changed.control, expected.control);
+  second.AXSubrole = "AXSecureTextField";
+  assert.equal(ax.focus(), null);
+  ax.trusted = false;
+  assert.equal(ax.focus(), null);
+  assert.equal(ax.performed.length, 0);
+});
+
+test("macOS pointer scope rejects a scroll recipient outside the foreground window", (t) => {
+  const ax = fixture(t);
+  const pointer = { x: -710, y: 90.5 };
+  assert.ok(ax.focus({ pointer }));
+  ax.overlay = { ...ax.button, pid: ax.app.pid + 1 };
+  assert.equal(ax.focus({ pointer }), null);
 });

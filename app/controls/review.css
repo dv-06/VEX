@@ -2,12 +2,16 @@
   box-sizing: border-box;
 }
 body {
-  background: #151b28;
-  color: #f0f4ff;
-  font: 14px system-ui;
+  background: #1f1f22;
+  color: #e4e1e6;
+  font:
+    13px/1.45 -apple-system,
+    BlinkMacSystemFont,
+    "SF Pro Text",
+    sans-serif;
   margin: 0;
   padding: 16px 18px;
-  border: 1px solid #354258;
+  border: 1px solid rgba(251, 191, 36, 0.38);
   height: 100vh;
   display: flex;
   flex-direction: column;
@@ -17,15 +21,19 @@ footer {
   display: flex;
   align-items: center;
   gap: 9px;
-  font-weight: 650;
+  font-weight: 600;
 }
 .icon {
-  width: 23px;
-  height: 23px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 1px solid rgba(255, 255, 255, 0.2);
 }
 #title {
   margin-left: auto;
-  color: #b9c6db;
+  color: #fbbf24;
+  font-size: 12px;
   font-weight: 500;
 }
 main {
@@ -34,10 +42,11 @@ main {
   flex-direction: column;
   min-height: 0;
   flex: 1;
-  gap: 5px;
+  gap: 6px;
 }
 #action {
-  font-size: 17px;
+  font-size: 16px;
+  color: #e4e1e6;
 }
 #details {
   white-space: pre-wrap;
@@ -45,37 +54,49 @@ main {
   overflow-wrap: anywhere;
   line-height: 20px;
   max-height: 95px;
+  color: #c9c4d7;
 }
 #preview {
   object-fit: contain;
   max-width: 100%;
   min-height: 0;
   align-self: start;
-  border-radius: 5px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
 }
 p,
 kbd {
-  color: #afbed6;
-  font: 12px system-ui;
+  color: #928ea0;
+  font:
+    12px -apple-system,
+    BlinkMacSystemFont,
+    "SF Pro Text",
+    sans-serif;
 }
 p {
   margin: 10px 0;
 }
 button {
-  padding: 9px 15px;
-  border-radius: 9px;
-  color: inherit;
-  background: #273348;
-  border: 0;
-  font: 600 14px system-ui;
+  padding: 8px 16px;
+  border-radius: 9999px;
+  color: #e4e1e6;
+  background: #2a2a2d;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  font:
+    500 13px -apple-system,
+    BlinkMacSystemFont,
+    "SF Pro Text",
+    sans-serif;
   cursor: pointer;
 }
 kbd {
   margin-left: auto;
 }
 #allow {
-  background: #245ed5;
+  background: #c7bfff;
+  color: #2b009e;
+  border-color: transparent;
 }
 button:hover {
-  filter: brightness(120%);
+  filter: brightness(1.08);
 }

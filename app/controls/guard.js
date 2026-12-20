@@ -94,15 +94,32 @@ class Guard {
   get signal() {
     return this.controller.signal;
   }
-  map() {
+  map(signal) {
     const bounds = this.bounds();
+    const observedAt = performance.now();
     if (!bounds) return Promise.resolve([]);
-    return this.access.run("snapshot").then((s) => controlMap(s, bounds));
+    const snapshot = signal
+      ? this.access.observe("snapshot", {}, signal)
+      : this.access.run("snapshot");
+    return snapshot.then((s) => {
+      if (signal && !s) return null;
+      return controlMap(s, bounds).map((item) => ({
+        ...item,
+        target: { ...item.target, observedAt, displayBounds: bounds },
+      }));
+    });
   }
   // Bind the review to the exact control shown, even when several have
   // the same name. Never replace it with a new snapshot at this position.
   async select(item) {
     const { signal } = this;
+    if (
+      item.target.observedAt != null &&
+      (performance.now() - item.target.observedAt > 30000 ||
+        JSON.stringify(this.bounds()) !==
+          JSON.stringify(item.target.displayBounds))
+    )
+      stale();
     if (!(await this.access.run("matches", item.target))) stale();
     signal.throwIfAborted();
     const frame = await this.read();
@@ -148,7 +165,11 @@ class Guard {
     this.cached = null;
     return cached && performance.now() - cached.at < 180 ? cached.frame : null;
   }
-  async before(step, check, { requireReview = false } = {}) {
+  async before(
+    step,
+    check,
+    { requireReview = false, bypassRoutineReview = false, verifyFocus } = {},
+  ) {
     const { signal, observation } = this;
     this.cached = null;
     signal.throwIfAborted();
@@ -174,9 +195,14 @@ class Guard {
     if (!frame) stale();
     // A saved sequence can outlive the connection for which someone
     // reduced model prompts. Always review its sensitive steps.
-    if (review && (requireReview || this.asks(step, item))) {
+    let approvedWithReview = false;
+    if (
+      review &&
+      (requireReview || (!bypassRoutineReview && this.asks(step, item)))
+    ) {
       if (!(await this.approve({ step, item, frame, signal })))
         throw Error("Action cancelled");
+      approvedWithReview = true;
       signal.throwIfAborted();
       await this.delay(85);
       signal.throwIfAborted();
@@ -184,7 +210,7 @@ class Guard {
     }
     // A target must still look as it did in the proposal after confirmation.
     // This also protects unlabelled controls and apps with no accessibility API.
-    {
+    if (approvedWithReview || !bypassRoutineReview) {
       const now = await this.read();
       signal.throwIfAborted();
       if (!this.patchMatches(frame, now, step)) stale();
@@ -192,6 +218,8 @@ class Guard {
     await check();
     if (!item) return { frame };
     if (centerButton(step, item)) {
+      await verifyFocus?.();
+      signal.throwIfAborted();
       // Native activation can await a slow app. Preserve takeover while it runs.
       let paused;
       const poll = setInterval(

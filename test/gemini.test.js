@@ -983,3 +983,52 @@ test("only unique, confident, whole lines can refine a label", () => {
   assert.deepEqual(link(copy), { x: 150, y: 200 });
   assert.equal(link([...copy, ...copyLink]), null);
 });
+
+test("a unique, confident multiword prefix can refine a longer visible label", () => {
+  const { matchLabel } = require("../app/pointing");
+  const line = ["Search", "for", "Movies,", "Events", "and", "Activities"].map(
+    (text, i) => ({
+      text,
+      confidence: 0.92,
+      flags: i === 5 ? 2 : 1,
+      rect: { left: i * 30, right: i * 30 + 24, top: 20, bottom: 40 },
+    }),
+  );
+  const find = (words) => matchLabel(words, "Search for Movies", 200, 100);
+  assert.deepEqual(find(line), { x: 210, y: 300 });
+  assert.equal(find([...line, ...line]), null);
+  assert.equal(
+    find(
+      line.map((word, i) => (i === 1 ? { ...word, confidence: 0.4 } : word)),
+    ),
+    null,
+  );
+});
+
+test("low-confidence OCR Search and Movies words can still resolve a unique search control", () => {
+  const { matchLabel } = require("../app/pointing");
+  const words = [
+    {
+      text: "search",
+      confidence: 0,
+      flags: 1,
+      rect: { left: 100, right: 180, top: 20, bottom: 40 },
+    },
+    {
+      text: "for",
+      confidence: 0.85,
+      flags: 1,
+      rect: { left: 190, right: 220, top: 20, bottom: 40 },
+    },
+    {
+      text: "Movies",
+      confidence: 0.9,
+      flags: 2,
+      rect: { left: 230, right: 290, top: 20, bottom: 40 },
+    },
+  ];
+  assert.deepEqual(matchLabel(words, "Search for Movies", 500, 200), {
+    x: 390,
+    y: 150,
+  });
+});

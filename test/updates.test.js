@@ -286,3 +286,26 @@ test("an updater error while the restart prompt is open invalidates its confirma
   assert.ok(!events.includes("stop"));
   assert.ok(!events.includes("install"));
 });
+
+test("VEX without its own release feed cannot check, schedule or install upstream updates", async () => {
+  let dialogs = 0;
+  const updates = new Updates({
+    tr: (text) => text,
+    app: { isPackaged: true, getVersion: () => "0.7.0" },
+    dialog: {
+      showMessageBox: async ({ message }) => {
+        assert.match(message, /No VEX update feed/);
+        dialogs++;
+        return { response: 0 };
+      },
+    },
+    request: () => assert.fail("a disabled feed made a network request"),
+    engine: () => assert.fail("a disabled feed invoked the updater"),
+    allowUpdates: false,
+  });
+  updates.schedule(true);
+  assert.equal(updates.enabled, false);
+  await updates.check(false);
+  await updates.check(true);
+  assert.equal(dialogs, 1);
+});

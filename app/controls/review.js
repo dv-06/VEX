@@ -63,7 +63,15 @@ const shortcut = "CommandOrControl+Shift+Enter";
 function approve(
   { step, item, frame, signal },
   tr,
-  { locale = "en", display, globalKeys = true, onShortcut, onVisible } = {},
+  {
+    locale = "en",
+    display,
+    globalKeys = true,
+    onShortcut,
+    onVisible,
+    onProposal,
+    trustedWorkspace,
+  } = {},
 ) {
   if (signal.aborted || pending) return Promise.resolve(false);
   const click = step.action.includes("click");
@@ -121,7 +129,7 @@ function approve(
       height: 284,
       x: Math.round(x + width / 2 - 199),
       y: Math.round(y + height / 2 - 142),
-      backgroundColor: "#151b28",
+      backgroundColor: "#1f1f22",
       webPreferences: {
         sandbox: true,
         contextIsolation: true,
@@ -136,6 +144,11 @@ function approve(
       event.senderFrame === panel.webContents.mainFrame;
     const respond = (event, allow) => {
       if (trusted(event)) finish(allow === true);
+    };
+    const token = require("node:crypto").randomUUID();
+    const workspaceRespond = (event, allow, replyToken) => {
+      if (replyToken === token && trustedWorkspace?.(event))
+        finish(allow === true);
     };
     const painted = (event) => {
       if (!trusted(event) || ready || pending !== panel) return;
@@ -163,10 +176,12 @@ function approve(
       clearTimeout(timer);
       signal.removeEventListener("abort", cancel);
       ipcMain.off("opensky:review", respond);
+      ipcMain.off("reviewDecision", workspaceRespond);
       ipcMain.off("opensky:painted", painted);
       if (registered) globalShortcut.unregister(shortcut);
       if (!panel.isDestroyed()) panel.destroy();
       if (ready) onVisible?.(false);
+      onProposal?.(null);
       resolve(answer && ready && !signal.aborted);
     };
     const cancel = () => finish(false);
@@ -175,6 +190,7 @@ function approve(
     const timer = setTimeout(cancel, 24000);
     signal.addEventListener("abort", cancel, { once: true });
     ipcMain.on("opensky:review", respond);
+    ipcMain.on("reviewDecision", workspaceRespond);
     ipcMain.on("opensky:painted", painted);
     panel.webContents.once("preload-error", cancel);
     panel.on("closed", cancel);
@@ -188,6 +204,7 @@ function approve(
       .loadFile(path.join(__dirname, "review.html"))
       .then(() => {
         if (pending !== panel) return;
+        onProposal?.({ token, active: true, action, details, picture });
         panel.webContents.send("proposal", {
           locale,
           action,

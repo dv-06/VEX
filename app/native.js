@@ -1,5 +1,7 @@
 // Bind once. No shell or helper process on the input path.
 const ffi = require("koffi");
+const { createInputLifecycle } = require("./controls/input-lifecycle");
+const input = createInputLifecycle();
 const {
   windowsTyping,
   waitForApprovalRelease,
@@ -73,35 +75,68 @@ function quartz() {
     "double CGEventSourceSecondsSinceLastEventType(int, uint32_t)",
   );
   const emit = (e) => {
-    post(0, e);
-    release(e);
+    if (!e) throw Error("Quartz could not allocate an input event.");
+    try {
+      post(0, e);
+    } finally {
+      release(e);
+    }
   };
   return {
     typing: () => idle(1, 10) < 0.032,
     move: (p) => emit(mouse(null, 5, p, 0)),
     click(p, button, count) {
       const right = button === "right";
-      for (let i = 1; i <= count; i++)
-        for (const type of right ? [3, 4] : [1, 2]) {
+      for (let i = 1; i <= count; i++) {
+        const event = (type) => {
           const e = mouse(null, type, p, +right);
-          field(e, 1, i);
-          emit(e);
-        }
+          if (!e) throw Error("Quartz could not allocate a mouse event.");
+          try {
+            field(e, 1, i);
+            post(0, e);
+          } finally {
+            release(e);
+          }
+        };
+        input.run((hold) =>
+          hold(
+            () => event(right ? 3 : 1),
+            () => event(right ? 4 : 2),
+          ),
+        );
+      }
     },
     scroll: (dy) => emit(wheel(null, 0, 1, "int", -dy)),
     key(code, down, mask) {
       const e = keyboard(null, code, down);
-      flags(e, mask);
-      emit(e);
+      if (!e) throw Error("Quartz could not allocate a keyboard event.");
+      try {
+        flags(e, mask);
+        post(0, e);
+      } finally {
+        release(e);
+      }
     },
     type(value) {
       for (const chunk of value.match(/.{1,12}/gsu) || []) {
-        for (const down of [true, false]) {
+        const text = Buffer.from(chunk, "utf16le");
+        const event = (down) => {
           const e = keyboard(null, 0, down);
-          flags(e, 0);
-          unicode(e, chunk.length, Buffer.from(chunk, "utf16le"));
-          emit(e);
-        }
+          if (!e) throw Error("Quartz could not allocate a keyboard event.");
+          try {
+            flags(e, 0);
+            unicode(e, chunk.length, text);
+            post(0, e);
+          } finally {
+            release(e);
+          }
+        };
+        input.run((hold) =>
+          hold(
+            () => event(true),
+            () => event(false),
+          ),
+        );
       }
     },
   };
@@ -109,9 +144,6 @@ function quartz() {
 function windows() {
   const lib = ffi.load("user32.dll");
   const move = lib.func("int SetCursorPos(int, int)");
-  const mouse = lib.func(
-    "void mouse_event(uint32_t, uint32_t, uint32_t, uint32_t, uintptr_t)",
-  );
   const send = lib.func("uint32_t SendInput(uint32_t, const void *, int)");
   const active = lib.func("void *GetForegroundWindow()");
   const focus = lib.func("int SetForegroundWindow(void *)");
@@ -129,6 +161,14 @@ function windows() {
     );
     if (!send(1, b, 40)) throw Error("Windows blocked input to this window.");
   }
+  function mouse(flag, data = 0) {
+    // INPUT contains a MOUSEINPUT union starting at byte 8 on 64-bit Windows.
+    const event = Buffer.alloc(40);
+    event.writeInt32LE(data, 16);
+    event.writeUInt32LE(flag, 20);
+    if (send(1, event, event.length) !== 1)
+      throw Error("Windows blocked mouse input.");
+  }
   return {
     active,
     focus,
@@ -142,15 +182,26 @@ function windows() {
     click(p, button, count) {
       const flag = button === "right" ? 8 : 2;
       for (let i = 0; i < count; i++) {
-        mouse(flag, 0, 0, 0, 0);
-        mouse(flag * 2, 0, 0, 0, 0);
+        input.run((hold) =>
+          hold(
+            () => mouse(flag),
+            () => mouse(flag * 2),
+          ),
+        );
       }
     },
-    scroll: (dy) => mouse(2048, 0, 0, -dy >>> 0, 0),
+    scroll: (dy) => mouse(2048, -Math.trunc(dy)),
     key: (code, down) => key(code, down),
     type(value) {
-      for (let i = 0; i < value.length; i++)
-        for (const down of [true, false]) key(value.charCodeAt(i), down, true);
+      for (let i = 0; i < value.length; i++) {
+        const code = value.charCodeAt(i);
+        input.run((hold) =>
+          hold(
+            () => key(code, true, true),
+            () => key(code, false, true),
+          ),
+        );
+      }
     },
   };
 }
@@ -174,18 +225,20 @@ driver.press = (value) => {
   )
     throw Error("Unsupported shortcut");
   let mask = 0;
-  const held = [];
-  try {
+  input.run((hold) => {
     for (const k of chord) {
-      mask |= modifiers[k] || 0;
-      driver.key(keys[k][mac ? 0 : 1], true, mask);
-      held.unshift(k);
+      const code = keys[k][mac ? 0 : 1];
+      const modifier = modifiers[k] || 0;
+      mask |= modifier;
+      hold(
+        () => driver.key(code, true, mask),
+        () => {
+          mask &= ~modifier;
+          driver.key(code, false, mask);
+        },
+      );
     }
-  } finally {
-    for (const k of held) {
-      mask &= ~(modifiers[k] || 0);
-      driver.key(keys[k][mac ? 0 : 1], false, mask);
-    }
-  }
+  });
 };
+driver.releaseInput = input.release;
 module.exports = driver;

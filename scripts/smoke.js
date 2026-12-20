@@ -718,6 +718,52 @@ app
       "rtl",
     );
     console.log("Language selection and RTL labels passed");
+    const arSettings = await run('sky.invoke("settings")');
+    const sendBarSettings = (lang, revision) =>
+      bar.webContents.send("ui", "settingsSaved", {
+        ...arSettings,
+        locale: lang === "ko" ? "ko" : "en",
+        language: lang,
+        revision,
+      });
+    // Reproduce a retained Arabic application notice independently of generated text.
+    await run('status("Done")');
+    await check('$("answer").textContent === "تم"');
+    sendBarSettings("en", arSettings.revision);
+    await check('input.lang === "en" && $("answer").textContent === "Done"');
+    bar.webContents.send("ui", "settingsSaved", {
+      ...arSettings,
+      revision: arSettings.revision - 1,
+    });
+    await check('input.lang === "en" && !input.placeholder.includes("مرر")');
+    await run(
+      'status({kind:"content", text:"مرحبًا · हिन्दी · English"}); voice=true',
+    );
+    bar.webContents.send("ui", "voiceSession", { session: 1 });
+    bar.webContents.send("ui", "voiceSession", { session: 2 });
+    bar.webContents.send("ui", "partial", {
+      text: "نص قديم",
+      session: 1,
+      revision: arSettings.revision - 1,
+    });
+    await check('!input.placeholder.includes("نص قديم")');
+    bar.webContents.send("ui", "partial", {
+      text: "نص مشروع",
+      session: 2,
+      revision: arSettings.revision,
+    });
+    await check(
+      'input.placeholder === "نص مشروع" && $("answer").textContent === "مرحبًا · हिन्दी · English"',
+    );
+    sendBarSettings("ar", arSettings.revision);
+    await check(
+      'input.lang === "ar" && input.placeholder.includes("مرر") && $("answer").textContent === "مرحبًا · हिन्दी · English"',
+    );
+    await run('reset(); newestTranscriptSession=-1; status("");');
+    console.log(
+      "Quick Bar locale transitions, stale settings and Unicode channels passed",
+    );
+
     console.log("Settings, overlay and offline error passed");
     // macOS asks for microphone permission before checking the voice service.
     if (process.platform !== "darwin") {
@@ -1152,7 +1198,7 @@ app
       'document.documentElement.lang==="ko" && $("micPerm").textContent==="설정 ↗"',
     );
     assert.equal(await run('$("micRow").hidden'), false);
-    assert.equal(await run('$("prompt").placeholder'), "Opensky에 요청하세요…");
+    assert.equal(await run('$("prompt").placeholder'), "VEX에 요청하세요…");
     assert.equal(
       await run(
         '$("provider").querySelector("option[value=custom]").textContent',
@@ -1162,7 +1208,7 @@ app
     console.log("Korean settings and microphone recovery passed");
     console.log("Synthetic capture, crop and recording passed");
     await run("openSettings()");
-    assert.equal(await run('$("quit").textContent'), "Opensky 종료");
+    assert.equal(await run('$("quit").textContent'), "VEX 종료");
     assert.equal(
       await run(`(() => {
         const header = $("settings").querySelector("header");
@@ -1181,7 +1227,7 @@ app
     );
     await run('$("quit").click()');
     await quitting;
-    console.log("Settings Quit Opensky reaches app shutdown");
+    console.log("Settings Quit VEX reaches app shutdown");
     app.exit(process.exitCode || 0);
   })
   .catch((e) => {

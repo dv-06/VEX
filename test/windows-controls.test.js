@@ -296,3 +296,51 @@ test("Windows cannot proceed after cancellation during an async check", async ()
   assert.equal(await result, false);
   assert.equal(child.lines.length, 1);
 });
+
+test("Windows focus handshake returns scoped metadata and suppresses invalid focus", async () => {
+  for (const valid of [true, false]) {
+    const child = bridge();
+    const result = child.adapter.focus();
+    assert.deepEqual(child.lines, [
+      JSON.stringify({ self: process.pid, focus: true }),
+    ]);
+    const bounds = { x: -1500, y: 0, width: 800, height: 600 };
+    child.send({
+      window,
+      control: control.id,
+      processId: valid ? 88 : 0,
+      application: "notepad",
+      editable: true,
+      bounds,
+      value: "private",
+    });
+    child.close();
+    assert.deepEqual(
+      await result,
+      valid
+        ? {
+            window,
+            control: control.id,
+            processId: 88,
+            application: "notepad",
+            editable: true,
+            bounds,
+          }
+        : null,
+    );
+  }
+});
+
+test("Windows focus probe sends the physical pointer for scroll scope validation", async () => {
+  const child = bridge();
+  const result = child.adapter.focus({ pointer: { x: -200, y: 400 } });
+  assert.deepEqual(JSON.parse(child.lines[0]), {
+    self: process.pid,
+    focus: true,
+    pointer: true,
+    focusX: -200,
+    focusY: 400,
+  });
+  child.close(1);
+  assert.equal(await result, null);
+});

@@ -18,7 +18,14 @@ function loadCommand(t, Client, driver = {}, cursor) {
   }
   stub("electron", {
     ipcMain,
-    app: { requestSingleInstanceLock: () => false, quit() {}, on() {} },
+    app: {
+      getPath: (key) => `/vex-typed-command-fixture/${key}`,
+      setPath() {},
+      setName() {},
+      requestSingleInstanceLock: () => false,
+      quit() {},
+      on() {},
+    },
     globalShortcut: { isRegistered: () => true, unregister() {} },
     screen: { getCursorScreenPoint: cursor },
   });

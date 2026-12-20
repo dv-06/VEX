@@ -5,12 +5,13 @@ const assert = require("node:assert/strict");
 // in its own process, so the platform override stays here.
 Object.defineProperty(process, "platform", { value: "win32" });
 const sent = [];
+let sendResult = (count) => count;
 const user32 = {
   func: (signature) =>
     signature.includes("SendInput")
       ? (count, input) => {
           sent.push(Buffer.from(input));
-          return count;
+          return sendResult(count);
         }
       : () => 1,
 };
@@ -76,4 +77,23 @@ test("Windows marks navigation keys as extended so Shift survives Num Lock", () 
   driver.type("!%&'(");
   for (const { vk, flags } of events())
     assert.ok(vk === 0 && (flags === 4 || flags === 6));
+});
+
+test("Windows checks SendInput mouse delivery and attempts button release after failure", () => {
+  for (let i = 0; i < 30; i++) {
+    sendResult = () => (sent.length === 1 ? 0 : 1);
+    try {
+      assert.throws(() => driver.click({}, "right", 2), /blocked mouse input/);
+      const packets = sent.splice(0).map((packet) => ({
+        type: packet.readUInt32LE(0),
+        flag: packet.readUInt32LE(20),
+      }));
+      assert.deepEqual(packets, [
+        { type: 0, flag: 8 },
+        { type: 0, flag: 16 },
+      ]);
+    } finally {
+      sendResult = (count) => count;
+    }
+  }
 });

@@ -75,7 +75,11 @@ function loadLanguages() {
     new Option(tr("Automatic · Match my request"), "auto"),
     ...prefs.languages.map(({ id, label, native }) => {
       const name = languageNames?.of(id) || label;
-      const text = !native || name === native ? name : name + " · " + native;
+      // Keep English UI select menus free of extraneous non-ASCII scripts on startup.
+      const text =
+        uiLanguage === "en" || !native || name === native
+          ? name
+          : name + " · " + native;
       return new Option(text, id);
     }),
   );
@@ -191,7 +195,7 @@ let customRoot = "";
 function updateCustomRoot() {
   const cred = prefs.credentials.custom;
   let root = "";
-  let hint = tr("Use HTTPS or a local server. Opensky adds /chat/completions.");
+  let hint = tr("Use HTTPS or a local server. VEX adds /chat/completions.");
   try {
     root = normalizeBaseUrl($("baseUrl").value);
   } catch (error) {
@@ -245,7 +249,7 @@ function refreshVoice() {
       )
     : selected() === "minicpm"
       ? tr(
-          "Starts streaming mic audio and screen images to the local MiniCPM server when Opensky opens.",
+          "Starts streaming mic audio and screen images to the local MiniCPM server when VEX opens.",
         )
       : usesWhisper()
         ? tr(
@@ -253,7 +257,7 @@ function refreshVoice() {
           )
         : live
           ? tr(
-              "Opening Opensky will stream your mic and primary screen to {provider} until you stop. API charges may apply.",
+              "Opening VEX will stream your mic and primary screen to {provider} until you stop. API charges may apply.",
               {
                 provider:
                   selected() === "gemini"
@@ -262,11 +266,9 @@ function refreshVoice() {
               },
             )
           : selected() === "api"
-            ? tr(
-                "Starts streaming microphone audio to OpenAI when Opensky opens.",
-              )
+            ? tr("Starts streaming microphone audio to OpenAI when VEX opens.")
             : tr(
-                "Starts the microphone when Opensky opens. Spoken commands and screen images go to {provider}.",
+                "Starts the microphone when VEX opens. Spoken commands and screen images go to {provider}.",
                 { provider: names[selected()] },
               );
   buttons();
@@ -614,7 +616,7 @@ async function checkPermission(name) {
         error: message(e),
       }) +
         (prefs.platform === "darwin"
-          ? tr(" After granting access, quit and reopen Opensky.")
+          ? tr(" After granting access, quit and reopen VEX.")
           : ""),
     );
   }
@@ -679,18 +681,16 @@ function closeSettings() {
 }
 async function openSettings(saved, reconnect = false) {
   sky.send("stop");
-  prefs = saved || (await sky.invoke("settings"));
+  applyBarSettings(saved || (await sky.invoke("settings")));
   tested.clear();
   first = !prefs.onboarded;
-  $("title").textContent = first
-    ? tr("Welcome to Opensky")
-    : tr("Opensky settings");
+  $("title").textContent = first ? tr("Welcome to VEX") : tr("VEX settings");
   $("subtitle").textContent = first
     ? tr("Choose a connection, then check access.")
     : tr("Manage your connection and desktop access.");
   $("command").hidden = $("identity").hidden = true;
   $("settings").hidden = false;
-  $("quit").textContent = tr("Quit Opensky");
+  $("quit").textContent = tr("Quit VEX");
   $("shortcut").textContent = prefs.shortcut;
   $("startAtLogin").checked = !!prefs.startAtLogin;
   $("startAtLogin").disabled =
@@ -699,9 +699,10 @@ async function openSettings(saved, reconnect = false) {
   $("loginError").hidden = !prefs.startAtLoginError;
   $("loginError").textContent = prefs.startAtLoginError || "";
   $("pointerMode").value = prefs.pointerMode;
-  $("appVersion").textContent = "Opensky " + prefs.version;
+  $("appVersion").textContent = "VEX " + prefs.version;
   $("updateRow").hidden = !prefs.packaged;
   $("automaticUpdates").checked = prefs.automaticUpdates;
+  $("automaticUpdates").disabled = prefs.updatesAvailable === false;
   $("provider").value = prefs.provider;
   $("localVoice").checked = !!prefs.localVoice;
   loadLanguages();
@@ -765,7 +766,7 @@ async function save(listen) {
   }
   try {
     $("save").disabled = true;
-    prefs = await sky.invoke("save", {
+    const saved = await sky.invoke("save", {
       provider: id,
       model: modelId(),
       baseUrl: id === "custom" ? customRoot : undefined,
@@ -780,7 +781,7 @@ async function save(listen) {
       shareControls: !$("controlOptions").hidden && $("shareControls").checked,
       autoListen: canSpeak() && $("autoListen").checked && (!first || start),
     });
-    applyLanguage(prefs);
+    applyBarSettings(saved);
     $("reviewMode").value = prefs.reviewMode;
     closeSettings();
     displayModel(id, prefs.models[id]);
@@ -802,9 +803,7 @@ $("secondary").onclick = () =>
 sky
   .invoke("settings")
   .then(async (saved) => {
-    prefs = saved;
-    setUiLanguage(saved.locale);
-    applyLanguage(saved);
+    if (!applyBarSettings(saved)) return;
     if (saved.wayland) {
       $("gear").hidden = true;
       $("identity").hidden = false;
