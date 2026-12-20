@@ -1,8 +1,40 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { EventEmitter } = require("node:events");
+const { createHash } = require("node:crypto");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
 const { Access } = require("../app/controls/platform");
 const { collectProbe } = require("./fixtures/native-m3/probe-transport");
+const {
+  resolvePinnedProbe,
+  validMacEvidence,
+} = require("../scripts/run-stage9-probe");
+
+function macEvidence() {
+  const marker = "marker-" + "a".repeat(24);
+  return {
+    pid: 77,
+    launchedAt: 1766000000,
+    session: "session-123e4567-e89b-12d3-a456-426614174000",
+    status: `Ready · ${marker} · 0`,
+    marker,
+    count: 0,
+    matchCount: 1,
+    windowMatchCount: 1,
+    windowID: 591862,
+    windowBounds: { x: 10, y: 20, width: 440, height: 160 },
+    displayUUID: "123e4567-e89b-12d3-a456-426614174000",
+    surfaceSource: "fixture-window",
+    surfaceWidth: 440,
+    surfaceHeight: 160,
+    surfaceSHA256: "a".repeat(64),
+    accessWindowMatchedTwice: true,
+    targetMatchedTwice: true,
+    elapsedUs: 120000,
+  };
+}
 
 function mockChild() {
   const child = new EventEmitter();
@@ -45,10 +77,14 @@ test("fixture probe rejects excess, multiple, malformed and failed responses", a
 test("cancelling a fixture probe holds the existing Access lease through child close", async () => {
   const child = mockChild();
   const controller = new AbortController();
-  const access = new Access({
-    fixtureSnapshot: ({ signal }) => collectProbe(child, signal),
-    press: () => assert.fail("delivery while the probe is draining"),
-  }, 1000, { canDrainObservation: true });
+  const access = new Access(
+    {
+      fixtureSnapshot: ({ signal }) => collectProbe(child, signal),
+      press: () => assert.fail("delivery while the probe is draining"),
+    },
+    1000,
+    { canDrainObservation: true },
+  );
   const observation = access.observeFixture(controller.signal);
   controller.abort();
   child.stdout.emit("data", Buffer.from("{}\n"));
@@ -99,6 +135,59 @@ test("pre-aborted collection rejects late output and invalid UTF-8 is refused", 
   );
   child.emit("close", 0);
   assert.equal(await invalid, null);
+});
+
+test("macOS probe contract requires exact AX identity and one fixture-window digest", () => {
+  assert.equal(validMacEvidence(macEvidence()), true);
+  for (const edit of [
+    (evidence) => delete evidence.displayUUID,
+    (evidence) => {
+      evidence.windowMatchCount = 2;
+    },
+    (evidence) => {
+      evidence.surfaceSource = "composed-display";
+    },
+    (evidence) => {
+      evidence.surfaceSHA256 = "not-a-digest";
+    },
+    (evidence) => {
+      evidence.elapsedUs = 500001;
+    },
+    (evidence) => {
+      evidence.unoccluded = true;
+    },
+  ]) {
+    const evidence = macEvidence();
+    edit(evidence);
+    assert.equal(validMacEvidence(evidence), false);
+  }
+});
+
+test("probe executable pin rejects tampering and symbolic-link substitution", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "vex-stage9-probe-"));
+  const probe = path.join(root, "VexFixtureAXProbe");
+  const payload = path.join(root, "payload");
+  const contents = Buffer.from("pinned diagnostic probe");
+  const pin = createHash("sha256").update(contents).digest("hex");
+  try {
+    fs.writeFileSync(probe, contents, { mode: 0o700 });
+    assert.deepEqual(resolvePinnedProbe(probe, pin, "VexFixtureAXProbe"), {
+      path: fs.realpathSync.native(probe),
+      sha256: pin,
+    });
+    assert.equal(
+      resolvePinnedProbe(probe, "0".repeat(64), "VexFixtureAXProbe"),
+      null,
+    );
+    fs.unlinkSync(probe);
+    fs.writeFileSync(payload, contents, { mode: 0o700 });
+    fs.symlinkSync(payload, probe);
+    assert.equal(resolvePinnedProbe(probe, pin, "VexFixtureAXProbe"), null);
+  } finally {
+    if (fs.existsSync(probe)) fs.unlinkSync(probe);
+    if (fs.existsSync(payload)) fs.unlinkSync(payload);
+    fs.rmdirSync(root);
+  }
 });
 
 test("real offline child timeout settles only after the owned process closes", async () => {

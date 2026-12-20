@@ -31,7 +31,7 @@ Expose capabilities, listApps, launch, bindWindow, observe, resolve, perform, su
 |---|---|---|
 |App and window binding|NSWorkspace launch, process start and AX window identity|Launch approved executable or app ID, process creation time plus HWND, check owner again on focus|
 |Semantic actions|AX attributes, AXPress and value readback|UI Automation control patterns, Invoke, Value, Selection and fresh readback|
-|Capture|ScreenCaptureKit scoped filter and screen permission|Windows Graphics Capture scoped item and consent. Treat protected surfaces as unavailable.|
+|Capture|ScreenCaptureKit `desktopIndependentWindow` filter for one enrolled window; hash-only output, with no composed-display or unobstructed-visibility claim|Windows Graphics Capture scoped item and consent. Treat protected surfaces as unavailable.|
 |Input fallback|Quartz events only after AX and hit checks|SendInput only within allowed integrity boundary. Check delivered count and release held inputs on partial delivery.|
 |Geometry|Map screen points to pixels with backing scale, crop and origin|Per-monitor DPI-aware physical pixels, virtual desktop offsets including negative origins|
 |Safety|Check Accessibility, recording and input monitoring separately. Stop Drive if monitoring fails.|Refuse elevated targets, secure desktop and missing hooks. Never auto-elevate.|

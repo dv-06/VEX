@@ -2,7 +2,7 @@
 
 ## Decision
 
-**Stage 9 is incomplete.** The fixed native fixture lifecycle works with injected test capabilities and real disposable SQLite storage. The live macOS AX and Windows UIA evidence and delivery paths remain disabled. No native activation was performed. Stage 9.3 route cutover remains gated on M3, as specified by the workflow convergence plan. [Workflow convergence plan](VEX_STAGE_9_2_WORKFLOW_CONVERGENCE_PLAN.md) · [Adapter evidence investigation](VEX_STAGE_9_2_M3_1_1_ADAPTER_EVIDENCE_INVESTIGATION.md)
+**Stage 9 is incomplete.** The fixed native fixture lifecycle works with injected test capabilities and real disposable SQLite storage. The macOS probe now has a fixture-window-only ScreenCaptureKit path, but its single physical attempt refused at process validation before AX or capture evidence was produced. Windows remains partially qualified. The live macOS AX and Windows UIA evidence and delivery paths remain disabled. No native activation was performed. Stage 9.3 route cutover remains gated on M3, as specified by the workflow convergence plan. [Workflow convergence plan](VEX_STAGE_9_2_WORKFLOW_CONVERGENCE_PLAN.md) · [Adapter evidence investigation](VEX_STAGE_9_2_M3_1_1_ADAPTER_EVIDENCE_INVESTIGATION.md)
 
 ## Implemented and verified in fixtures
 
@@ -22,11 +22,11 @@
 | M3.2 approval and intent | Integrated and tested through the shared controller and journal with synthetic evidence. Real approval UI focus continuity, production single-profile admission and native handoff remain unqualified. |
 | M3.3 semantic delivery | Synthetic single-send boundary tested. AppKit and WPF applications authored. No AXPress or UIA Invoke transport for this route was enabled. |
 | M3.4 readback and recovery | Synthetic independent evidence, crash-boundary persistence and review-only restart verified. Native causality, provider interruption and physical release remain open. |
-| M3.5 macOS | Compiled an arm64 standalone fixture bundle in temporary storage and validated its Info.plist. VEX and the fixture were never launched. No packaged VEX or physical qualification in this execution. |
+| M3.5 macOS | Compiled and pinned the arm64 fixture and probe; one fixture launch and one read-only probe were attempted. The probe refused at its process gate before AX or capture. No retry; see the continuation checkpoint below. |
 | M3.5 Windows | WPF source and project added. This host is macOS and has no Windows SDK/runtime or isolated Windows environment. Windows fixture/control exports, build, packaged startup and physical delivery remain unqualified. |
 | Stage 9.3 | M4/M5 are the documented convergence dependencies. Acceptance requires common typed saved-run admission across qualified Quick Bar, voice and explicit workspace routes, cancellation/approval/recovery parity with the shared controller and source validation, and a compatibility ledger for any retired legacy subset. M3 qualification and route parity are prerequisites to retiring legacy routes. No Stage 9.3 cutover or legacy retirement was performed. |
 
-The next gate is a disposable AX/UIA read-only fixture session on each OS, with approved artifact provenance and controlled permissions. Establish real identity fields, static status export, exact uniqueness, scope change detection, freshness and helper/worker drainage before plugging in delivery. Then qualify package startup, exact one-time delivery, Stop/Take Over, readback, crash/restart and cleanup in the disposable environments. Existing macOS account settings and real user data were untouched. Managed browser containment remains a separate gate. [Stage 9.1 closure](VEX_STAGE_9_1_CLOSURE_AND_ARCHITECTURE_REVIEW.md) · [M3 safety plan](VEX_STAGE_9_2_M3_ARCHITECTURE_AND_SAFETY_PLAN.md)
+The broader M3 gate still requires disposable AX/UIA read-only fixture sessions on each OS, with approved artifact provenance and controlled permissions. Establish real identity fields, static status export, exact uniqueness, scope change detection, freshness and helper/worker drainage before plugging in delivery. Then qualify package startup, exact one-time delivery, Stop/Take Over, readback, crash/restart and cleanup in the disposable environments. This continuation attempted the macOS reader once and stopped at process validation; no retry was made. A Windows guest remains unavailable. Existing macOS account settings and real user data were untouched. Managed browser containment remains a separate gate. [Stage 9.1 closure](VEX_STAGE_9_1_CLOSURE_AND_ARCHITECTURE_REVIEW.md) · [M3 safety plan](VEX_STAGE_9_2_M3_ARCHITECTURE_AND_SAFETY_PLAN.md)
 
 ## Verification
 
@@ -38,7 +38,7 @@ The next gate is a disposable AX/UIA read-only fixture session on each OS, with 
 | macOS fixture `swiftc -parse-as-library` and `plutil -lint` | Passed. Produced an arm64 Mach-O inside a temporary fixture bundle. |
 | `node --check` on edited JavaScript and `git diff --check` | Passed. |
 
-No browser trials, external-account activity or physical input were run. The Windows adapter results are mocks. The macOS binary build does not qualify startup, accessibility or delivery.
+The earlier verification above did not include physical fixture startup. The continuation checkpoint below records the one permitted physical attempt and the new build and test results. No physical input or native activation was performed.
 
 ## Repository preservation
 
@@ -67,8 +67,10 @@ Stage 9 remains incomplete. This checkpoint adds standalone, read-only diagnosti
 
 ### macOS
 
-- The AX probe checks the frontmost application's exact executable URL and bundle identifier, obtains the LaunchServices launch date and checks a requirement pinned to the running process's code identity through Security.framework. It verifies foreground ownership and the focused fixture window, walks a bounded AX subtree with same-owner checks, rejects duplicate fixture IDs, and reads the exact button and static Ready/session values. It repeats the window, node and baseline checks within the same capture. It does not establish display continuity or occlusion, and those gates remain required. [AX probe](../test/fixtures/native-m3/macos/probe/main.swift) · [Apple running application](https://developer.apple.com/documentation/appkit/nsrunningapplication) · [Apple guest code lookup](https://developer.apple.com/documentation/security/seccodecopyguestwithattributes(_:_:_:_:))
-- Built an arm64 probe with `swiftc -swift-version 6 -parse-as-library`, built an arm64 fixture bundle, linted the plist with `plutil -lint`, and applied and verified an ad hoc signature to that temporary bundle with `codesign`. The code pin was obtained from the signed build. The guest has to establish its own pin from the artifact it provisions. No signed artifact was enrolled, launched, or read through AX on this host, so runtime code attestation and property mapping remain unverified.
+- The probe verifies the exact frontmost bundle and executable, launch date, running-code requirement pinned to the fixture CDHash, focused window, bounded same-PID AX subtree, unique target identifier, role, name, enabled state, and exact Ready/session baseline. It repeats the process, window, AX target and baseline checks. The host runner assigns an observation ID, generation and sequence, hashes the probe executable before spawn, holds the child until `close`, and accepts only a bounded strict JSON frame.
+- For surface evidence, the probe enumerates on-screen ScreenCaptureKit metadata, accepts exactly one matching fixture `SCWindow` with the same PID, title and AX bounds, resolves the containing display UUID, then constructs `SCContentFilter(desktopIndependentWindow:)`. `SCScreenshotManager` returns one in-memory image; only its bounded SHA-256 digest and dimensions leave the helper. No pixels are persisted or exported. This is **window-surface evidence only**: it does not prove unobstructed visibility or composed-display state. `CGPreflightScreenCaptureAccess` and `AXIsProcessTrusted` fail closed; neither requests permission. [AX and capture probe](../test/fixtures/native-m3/macos/probe/main.swift) · [Apple window-only filter](https://developer.apple.com/documentation/screencapturekit/sccontentfilter/init(desktopindependentwindow:)) · [Apple running application](https://developer.apple.com/documentation/appkit/nsrunningapplication)
+- The one physical attempt is recorded below. A pinned, ad-hoc-signed fixture was launched once. The probe returned `Fixture evidence refused: process` before AX traversal or the ScreenCaptureKit operation. A post-attempt read confirmed the expected bundle ID, executable path, active state and launch date, but does not identify which process predicate differed at probe time. No retry was made. The runner awaited child close; a later process query found no fixture remaining. No AX, display, capture digest or independent Ready/session corroboration was obtained. This does not qualify the native reader or activation.
+- The executable CDHash verifies the running fixture executable against the expected code requirement; it is not loaded-image attestation for every library. The probe is standalone and is not registered with `mac.js`, `platformAccess`, the shared controller, or a production route.
 
 ### Windows
 
@@ -77,16 +79,16 @@ Stage 9 remains incomplete. This checkpoint adds standalone, read-only diagnosti
 
 ### Running the next gate
 
-On a disposable host with the operator-built fixture already running, invoke `node test/fixtures/native-m3/run-probe.js <absolute-probe-path> <absolute-fixture-executable-path> <pin>`. The pin is the macOS code directory hash from the signed fixture artifact, or the Windows SHA-256 file digest from the locally provisioned fixture. The runner does not start the fixture, change permissions or pass caller data to VEX. It accepts one bounded JSON frame after child close, rejects results outside the 500 ms host capture bracket, and always labels output diagnostic. The Access lease integration was exercised with a mocked child and no production transport registration. If a child fails to close, cancellation still provides no proof of drainage. [Runner](../test/fixtures/native-m3/run-probe.js) · [Transport](../test/fixtures/native-m3/probe-transport.js)
+On a disposable host, build and pin the operator-controlled binaries, launch the fixture once, then invoke `node scripts/run-stage9-probe.js <absolute-probe-path> <probe-SHA256> <absolute-fixture-executable-path> <fixture-pin>`. The fixture pin is its macOS code-directory hash or Windows SHA-256 file digest. The runner never launches the fixture or changes permissions, uses shell-free spawn, waits for child close and rejects evidence outside its 500 ms capture bracket. It always reports `qualified: false`; it is not connected to production transport. A refusal or uncertain close ends that attempt without retry. [Runner](../scripts/run-stage9-probe.js) · [Transport](../test/fixtures/native-m3/probe-transport.js)
 
-Provide access to a disposable macOS graphical session and a Windows graphical guest with .NET 10 Desktop SDK for the next live evidence checks. The current Mac account and personal data were left alone. Lima reported no existing guest. Before connecting either reader, compare the independently enrolled scope with the actual probe values and qualify changed foreground, stale PID/window/element, duplicates, denial, time limits, native visibility and teardown. A successful diagnostic sample cannot authorize delivery or route convergence.
+The single permitted macOS physical attempt is complete and must not be retried in this qualification. The refusal log is preserved outside the repository at `stage9-macos-qualification/physical-run.log` in session files. Any later physical attempt requires separate authorization and a diagnosis of the process-gate refusal first. Lima reported no Windows guest; Windows build and physical checks remain unavailable here. A successful diagnostic sample cannot authorize delivery or route convergence.
 
-### Checkpoint verification and repository comparison
+### Earlier checkpoint verification and repository comparison
 
 - `node --test test/{stage92,stage92-m3-contract,stage92-m3-native,stage92-m3-lifecycle,stage92-m3-probe,workflows,stage1,stage3,stage4,stage83,stage91}.test.js` passed **88 of 88** tests. The three new transport cases cover successful close, malformed or excess output, and cancel/late-response lease retention.
 - `node --test test/{mac-controls,windows-controls,control-guard,input-guard}.test.js` passed **61** tests. The Windows-only UIA compilation check was skipped. No native probe, fixture, packaged VEX or browser was launched.
 - `node --check` passed on the three added JavaScript files. `git diff --check` passed.
-- Branch `vex`, HEAD `a0eab1ae52380d5a20ff2f8cadf282f932c38510`, the tracked diff digest and empty index matched preflight. Verified the checksums of all 137 pre-existing untracked files except this report, which received this appended checkpoint. Added the six files below. The untracked count rose from 138 to 144. Existing work was preserved. Nothing was staged, committed or pushed.
+- At that earlier checkpoint, branch `vex`, HEAD `a0eab1ae52380d5a20ff2f8cadf282f932c38510`, the tracked diff digest and empty index matched preflight. Verified the checksums of all 137 pre-existing untracked files except this report, which received this appended checkpoint. Added the six files below. The untracked count rose from 138 to 144. Existing work was preserved. Nothing was staged, committed or pushed.
 
 New files in this checkpoint:
 
@@ -100,3 +102,35 @@ New files in this checkpoint:
 ## Windows qualification checkpoint
 
 Windows remains partially qualified. The earlier physical UIA-only observation completed with cleanup. The later approved HWND-scoped surface attempt timed out and was not retried. Protected staging passed. Independent Ready/session corroboration, loaded-image attestation, unobstructed desktop visibility and orderly WGC failure-mode cleanup remain unverified. Native activation and Stage 9.3 remain disabled. See the [Windows checkpoint](VEX_STAGE_9_WINDOWS_CHECKPOINT.md) for the implementation, verification and remaining gates.
+
+## macOS continuation qualification — 20 December 2026
+
+The current host is macOS 27.2.1 on arm64, Swift 6.4.2, and Node 24.23.0. The VEX `vex` checkout was left untouched. The isolated `stage9-macos-qualification` worktree is based on the verified Windows checkpoint commit `7c96c14e13cf80e176b7818480fb083e283dd34b`.
+
+| Qualification item | Observed result |
+| --- | --- |
+| Fixture launch | One launch. A post-attempt LaunchServices query observed PID 1568, the expected bundle ID and executable path, a launch date, and an active non-terminated process. |
+| Application identity | Source bundle ID and executable were checked; the temporary arm64 fixture signature verified with CDHash `80b1054295c3c32dc5945cf96b0fa569d67d5968`. The probe refused before its Security.framework running-code check, so live code identity was not established. |
+| Window ownership | Not verified. The probe returned at its process gate before reading the AX window. |
+| Accessibility target | Not verified. No AX tree or target properties were read. |
+| Ready state | Not verified. No marker, session, or count was returned. |
+| Observation freshness | Not established. The probe emitted no evidence frame or capture timestamp. |
+| Display identity | Not established. The display UUID mapping is implemented but was not reached. |
+| Capture scope | The code uses a unique same-PID `SCWindow` and `SCContentFilter(desktopIndependentWindow:)`, bounded to at most 1024×768. No capture operation or digest occurred in this attempt. |
+| Independent verification | Not obtained. No separate before/after Ready/session samples exist. |
+| Cancellation and drainage | No cancellation was injected. The diagnostic runner observed the probe child’s `close` event before returning the refusal. |
+| Cleanup | A later process query found no enrolled fixture remaining. No helper process remained. |
+
+Before launch, read-only preflight returned `AX_TRUSTED=true`, `SCREEN_CAPTURE=true`, and no existing enrolled fixture. The single probe invocation returned `Fixture evidence refused: process`; the log is preserved outside the repository in the session files. A separate post-attempt query showed the expected bundle, path, active state and launch date, but the original generic refusal did not isolate which process predicate differed at probe time. The probe now distinguishes bundle, executable and launch-date refusals for future diagnosis. **No screenshot was captured and no retry was made**; no input, control activation, permission change, native dispatch or booking/transaction occurred.
+
+| Verification | Result |
+| --- | --- |
+| Swift probe build | Passed with `swiftc -swift-version 6 -warnings-as-errors -parse-as-library`; arm64 Mach-O. |
+| Fixture bundle | arm64 build, `plutil -lint`, ad-hoc `codesign --verify --strict`, and CDHash extraction passed. |
+| Focused M3 / macOS probe tests | 42 passed before the final source tightening; after it, `node --test test/stage92-m3-probe.test.js` passed 8 of 8. |
+| Complete `node --test` | 630 tests: 625 passed, 2 failed, 3 skipped. The two failures are existing Stage 8 test imports of absent `docs/evaluation-results/stage6-cases.json`; the three skips are Windows-only. |
+| `npm run check` | Stopped at Prettier before tests because 13 unchanged checkpoint files are unformatted. The two edited JavaScript files pass targeted Prettier, syntax checks, and `git diff --check`; the complete test suite was run separately. |
+| `npm run smoke` | Failed in the offline workflow scenario: the smoke expects a `label Ready` step to complete, while the workflow runner reports that only `wait`, `wait for`, and `expect` are supported. Earlier smoke checks passed through label dispatch. |
+| `npm run pack` | Passed for macOS arm64 with electron-builder 26.18.1 after restoring the locked dependencies in the isolated worktree. The temporary unsigned directory package was removed after verification; signing was not tested. |
+
+This is a blocked, partial macOS qualification—not a Stage 9 pass. Independent corroboration, actual AX mapping, physical display evidence, a successful bounded capture, native cancellation under load, loaded-image attestation, and all production native routes remain unqualified and disabled. Windows remains partially qualified with its published WGC timeout unchanged.
