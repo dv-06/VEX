@@ -252,3 +252,52 @@ test("mock fixture reader holds the Access lease through cancellation and draina
     assert.equal(reads, 2);
   }
 });
+
+test("fixture outcome needs a distinct, fresh Recorded readback in the enrolled generation", () => {
+  const { OutcomeMonitor, Outcome } = require("../app/agent/outcome-monitor");
+  const { request, observation, scope } = fixture("win32");
+  const before = preflightNativeFixture(request, observation, scope);
+  assert.equal(before.ok, true);
+  const monitor = new OutcomeMonitor();
+  const settledUs = 12;
+  assert.equal(
+    monitor.classifyNativeFixture(before, { delivered: true }, settledUs),
+    Outcome.UNCERTAIN,
+  );
+  const readback = {
+    scope: { ...scope, nowUs: 14 },
+    observation: {
+      ...observation,
+      enabled: false,
+      baseline: {
+        ...observation.baseline,
+        observationId: "observation-3",
+        captureSequence: 3,
+        captureStartUs: 13,
+        captureEndUs: 14,
+        status: "Recorded · marker-01 · 1",
+        count: 1,
+      },
+    },
+  };
+  assert.equal(
+    monitor.classifyNativeFixture(before, readback, settledUs),
+    Outcome.SUCCESS,
+  );
+  for (const change of [
+    { observationId: "observation-2" },
+    { captureSequence: 2 },
+    { captureStartUs: 11 },
+    { count: 2 },
+    { adapterGeneration: 4 },
+    { sessionId: "session-2" },
+    { marker: "marker-02" },
+  ]) {
+    const input = structuredClone(readback);
+    Object.assign(input.observation.baseline, change);
+    assert.equal(
+      monitor.classifyNativeFixture(before, input, settledUs),
+      Outcome.UNCERTAIN,
+    );
+  }
+});

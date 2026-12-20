@@ -96,3 +96,7 @@ New files in this checkpoint:
 - `test/fixtures/native-m3/probe-transport.js`
 - `test/fixtures/native-m3/run-probe.js`
 - `test/stage92-m3-probe.test.js`
+
+## Windows qualification checkpoint
+
+Windows remains partially qualified. The earlier physical UIA-only observation completed with cleanup. The later approved HWND-scoped surface attempt timed out and was not retried. Protected staging passed. Independent Ready/session corroboration, loaded-image attestation, unobstructed desktop visibility and orderly WGC failure-mode cleanup remain unverified. Native activation and Stage 9.3 remain disabled. See the [Windows checkpoint](VEX_STAGE_9_WINDOWS_CHECKPOINT.md) for the implementation, verification and remaining gates.

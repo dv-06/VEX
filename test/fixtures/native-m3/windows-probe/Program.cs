@@ -26,6 +26,75 @@ internal static class Program
     [DllImport("kernel32.dll")]
     private static extern bool GetProcessTimes(SafeProcessHandle handle, out long start, out long exit, out long kernel, out long user);
 
+    [DllImport("kernel32.dll")] [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool ProcessIdToSessionId(uint pid, out uint session);
+    [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool IsWindowVisible(IntPtr window);
+    [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool IsIconic(IntPtr window);
+    [DllImport("user32.dll")] private static extern IntPtr MonitorFromWindow(IntPtr window, uint flags);
+    [DllImport("user32.dll")] private static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
+    [DllImport("user32.dll", EntryPoint = "GetMonitorInfoW")] [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetMonitorInfo(IntPtr monitor, ref MonitorInfo info);
+    [DllImport("dwmapi.dll", EntryPoint = "DwmGetWindowAttribute")]
+    private static extern int GetFrameBounds(IntPtr window, int attribute, out Rect bounds, int size);
+    [DllImport("dwmapi.dll", EntryPoint = "DwmGetWindowAttribute")]
+    private static extern int GetCloaked(IntPtr window, int attribute, out uint cloaked, int size);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Rect
+    {
+        public int Left, Top, Right, Bottom;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MonitorInfo
+    {
+        public int Size;
+        public Rect Monitor, Work;
+        public uint Flags;
+    }
+
+    private sealed record Bounds(int x, int y, int width, int height);
+    private sealed record WindowScope(string hwnd, uint windowsSession, string monitor, Bounds bounds, Bounds display);
+
+    // Boundary geometry is metadata only. It cannot certify rendered pixels,
+    // absence of occlusion, or continuous ownership between the two samples.
+    private static WindowScope ReadWindowScope(IntPtr window, uint pid)
+    {
+        const int ExtendedFrameBounds = 9, Cloaked = 14;
+        CheckOwner(window, pid);
+        if (!IsWindowVisible(window) || IsIconic(window) ||
+            GetCloaked(window, Cloaked, out uint cloaked, sizeof(uint)) != 0 || cloaked != 0 ||
+            !ProcessIdToSessionId(pid, out uint session) || session == 0)
+            throw new Refusal("window_visibility");
+
+        // DWM frame bounds use physical pixels. Query monitor geometry in
+        // per-monitor-aware v2 on this thread only and restore the old context.
+        var previousDpi = SetThreadDpiAwarenessContext(new IntPtr(-4));
+        if (previousDpi == IntPtr.Zero) throw new Refusal("dpi_context");
+        try
+        {
+            var monitor = MonitorFromWindow(window, 0);
+            var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
+            if (monitor == IntPtr.Zero || !GetMonitorInfo(monitor, ref info) ||
+                GetFrameBounds(window, ExtendedFrameBounds, out Rect frame, Marshal.SizeOf<Rect>()) != 0 ||
+                frame.Right <= frame.Left || frame.Bottom <= frame.Top ||
+                frame.Left < info.Monitor.Left || frame.Top < info.Monitor.Top ||
+                frame.Right > info.Monitor.Right || frame.Bottom > info.Monitor.Bottom)
+                throw new Refusal("window_geometry");
+            CheckOwner(window, pid);
+            return new WindowScope(window.ToInt64().ToString(), session, monitor.ToInt64().ToString(),
+                new Bounds(frame.Left, frame.Top, checked(frame.Right - frame.Left), checked(frame.Bottom - frame.Top)),
+                new Bounds(info.Monitor.Left, info.Monitor.Top, checked(info.Monitor.Right - info.Monitor.Left),
+                    checked(info.Monitor.Bottom - info.Monitor.Top)));
+        }
+        finally
+        {
+            if (SetThreadDpiAwarenessContext(previousDpi) == IntPtr.Zero) throw new Refusal("dpi_restore");
+        }
+    }
+
     private sealed class Refusal(string reason) : Exception(reason);
 
     private static T Property<T>(AutomationElement node, AutomationProperty property)
@@ -120,7 +189,7 @@ internal static class Program
         if (!StringComparer.OrdinalIgnoreCase.Equals(Convert.ToHexString(SHA256.HashData(image)), digest))
             throw new Refusal("file_digest");
 
-        CheckOwner(window, pid);
+        var windowScope = ReadWindowScope(window, pid);
         var root = AutomationElement.FromHandle(window);
         if (Property<string>(root, AutomationElement.AutomationIdProperty) != Prefix + "window" ||
             Property<ControlType>(root, AutomationElement.ControlTypeProperty) != ControlType.Window)
@@ -149,14 +218,14 @@ internal static class Program
         using var currentProcess = OpenProcess(ProcessQueryLimitedInformation, false, pid);
         if (currentProcess.IsInvalid || CreationTime(currentProcess) != creation)
             throw new Refusal("process");
-        CheckOwner(window, pid);
+        if (ReadWindowScope(window, pid) != windowScope) throw new Refusal("window_scope_changed");
         CheckDeadline(timer);
 
         // File pinning alone cannot authenticate an already loaded image.
         return new {
             pid, creationFileTime = creation.ToString(), session, status = baseline,
             marker = match.Groups[1].Value, count = 0, matchCount = 1,
-            diskImageMatched = true, loadedImageAttested = false,
+            diskImageMatched = true, loadedImageAttested = false, windowScope,
             elapsedUs = timer.ElapsedTicks * 1_000_000 / Stopwatch.Frequency,
         };
     }

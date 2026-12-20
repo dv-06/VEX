@@ -272,3 +272,40 @@ test("Stage 9.1 CDP navigation rejects a changed approved document before delive
     /scope changed/,
   );
 });
+
+test("Stage 9.1 rejects a reparse root and ignores link entries without requiring symlink creation", async () => {
+  const home = path.resolve("synthetic-home");
+  const root = path.join(home, "Downloads");
+  const signal = new AbortController().signal;
+  const dir = { dev: 1, ino: 2, isDirectory: () => true, isSymbolicLink: () => false };
+  const filesystem = {
+    realpath: async (candidate) => candidate === root ? path.join(home, "redirected") : candidate,
+    lstat: async () => dir,
+    opendir: async () => assert.fail("redirected Downloads must never be opened"),
+  };
+  await assert.rejects(listDownloads(filesystem, signal, home), /physical directory/);
+  await assert.rejects(listDownloads({
+    ...filesystem,
+    realpath: async (candidate) => candidate,
+    lstat: async () => ({ ...dir, isSymbolicLink: () => true }),
+  }, signal, home), /physical directory/);
+
+  let closed = false;
+  const entries = [
+    { name: "link", isFile: () => false },
+    { name: "report.txt", isFile: () => true },
+  ];
+  const result = await listDownloads({
+    ...filesystem,
+    realpath: async (candidate) => candidate,
+    opendir: async (candidate) => {
+      assert.equal(candidate, root);
+      return {
+        read: async () => entries.shift() ?? null,
+        close: async () => { closed = true; },
+      };
+    },
+  }, signal, home);
+  assert.deepEqual(result.entries, [{ name: "report.txt", type: "file" }]);
+  assert.equal(closed, true);
+});

@@ -60,3 +60,57 @@ test("cancelling a fixture probe holds the existing Access lease through child c
   assert.equal(await observation, null);
   assert.equal(access.observing, false);
 });
+
+test("broken stdout and a refused kill cannot release the probe before child close", async () => {
+  const child = mockChild();
+  const controller = new AbortController();
+  child.kill = () => {
+    throw Error("kill refused");
+  };
+  const result = collectProbe(child, controller.signal);
+  child.stdout.emit("error", Error("broken pipe"));
+  controller.abort();
+  child.stdout.emit("data", Buffer.from('{"late":true}\n'));
+  child.emit("exit", 0);
+  const pending = Symbol();
+  assert.equal(await Promise.race([result, Promise.resolve(pending)]), pending);
+  child.emit("close", 0);
+  assert.equal(await result, null);
+  assert.equal(child.stdout.listenerCount("data"), 0);
+});
+
+test("pre-aborted collection rejects late output and invalid UTF-8 is refused", async () => {
+  const cancelled = mockChild();
+  const result = collectProbe(cancelled, AbortSignal.abort());
+  assert.equal(cancelled.kills, 1);
+  cancelled.stdout.emit("data", Buffer.from("{}\n"));
+  cancelled.emit("close", 0);
+  assert.equal(await result, null);
+
+  const child = mockChild();
+  const invalid = collectProbe(child, new AbortController().signal);
+  child.stdout.emit(
+    "data",
+    Buffer.concat([
+      Buffer.from('{"status":"'),
+      Buffer.from([0xff]),
+      Buffer.from('"}\n'),
+    ]),
+  );
+  child.emit("close", 0);
+  assert.equal(await invalid, null);
+});
+
+test("real offline child timeout settles only after the owned process closes", async () => {
+  const { spawn } = require("node:child_process");
+  const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], {
+    shell: false,
+    stdio: ["ignore", "pipe", "ignore"],
+    windowsHide: true,
+  });
+  const closed = new Promise((resolve) => child.once("close", resolve));
+  const outcome = await collectProbe(child, AbortSignal.timeout(100));
+  assert.equal(outcome, null);
+  await closed;
+  assert.notEqual(child.exitCode ?? child.signalCode, null);
+});
