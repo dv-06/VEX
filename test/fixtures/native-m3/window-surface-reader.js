@@ -93,22 +93,39 @@ function createWindowSurfaceReader(
     });
     signal.throwIfAborted();
     consumed = true;
+    const startedAt = performance.now();
+    let phase = "helper-startup";
     const nonce = randomBytes(16).toString("hex");
     const request = Buffer.from(
       `${nonce} ${pid} ${creationFileTime} ${hwnd} ${windowsSession} ${monitor} ${x} ${y} ${width} ${height}\n`,
       "ascii",
     );
     const deadline = AbortSignal.timeout(500);
+    let timeoutPhase;
+    deadline.addEventListener(
+      "abort",
+      () => {
+        timeoutPhase = phase;
+      },
+      { once: true },
+    );
     const frame = await collectProbe(
       openReader(),
       AbortSignal.any([signal, deadline]),
       {
         request,
         canonical: true,
+        onProgress: (nextPhase) => {
+          phase = nextPhase;
+        },
       },
     );
     signal.throwIfAborted();
-    if (deadline.aborted) throw new Error("Window surface helper timed out");
+    const elapsedMs = Math.floor(performance.now() - startedAt);
+    if (deadline.aborted)
+      throw new Error(
+        `Window surface helper timed out at ${timeoutPhase || phase} after ${elapsedMs} ms`,
+      );
     if (
       !frame ||
       Object.keys(frame).length !== 10 ||
@@ -124,7 +141,7 @@ function createWindowSurfaceReader(
       typeof frame.sha256 !== "string" ||
       !/^[a-f0-9]{64}$/.test(frame.sha256)
     )
-      throw new Error("Window surface evidence refused");
+      throw new Error(`Window surface evidence refused after ${phase}`);
 
     // Consumers must keep this out of the composed-display verifier.
     return Object.freeze({

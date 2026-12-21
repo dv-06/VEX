@@ -1,11 +1,16 @@
 // One-shot qualification probes produce one diagnostic JSON record.
 // Completion tracks the owned child's close event, including cancellation.
-function collectProbe(child, signal, { canonical = false, request } = {}) {
+function collectProbe(
+  child,
+  signal,
+  { canonical = false, request, onProgress } = {},
+) {
   return new Promise((resolve) => {
     const chunks = [];
     let bytes = 0;
     let refused = false;
     let requestWritten = request === undefined;
+    const progress = (phase) => onProgress?.(phase);
     const refuse = () => {
       if (refused) return;
       refused = true;
@@ -25,11 +30,17 @@ function collectProbe(child, signal, { canonical = false, request } = {}) {
       bytes += buffer.length;
       if (bytes > 4096) return refuse();
       chunks.push(buffer);
+      progress(
+        Buffer.concat(chunks).includes(0x0a)
+          ? "waiting-for-helper-close"
+          : "helper-response-received",
+      );
     };
     child.once("error", refuse);
     child.stdout.on("error", refuse);
     child.stdout.on("data", onData);
     child.once("close", (code) => {
+      progress("helper-closed");
       signal.removeEventListener("abort", refuse);
       child.off("error", refuse);
       child.stdout.off("error", refuse).off("data", onData);
@@ -70,10 +81,14 @@ function collectProbe(child, signal, { canonical = false, request } = {}) {
         typeof child.stdin?.end !== "function"
       )
         return refuse();
+      progress("writing-request");
       try {
         child.stdin.end(request, (error) => {
           if (error) refuse();
-          else requestWritten = true;
+          else {
+            requestWritten = true;
+            progress("waiting-for-helper-response");
+          }
         });
       } catch {
         refuse();

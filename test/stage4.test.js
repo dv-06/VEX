@@ -202,9 +202,14 @@ test("Stage 4 native input cannot use an ineligible focus or claim retained text
 
 test("Stage 4 Windows launcher uses its adapter and leaves native delivery unverified", async () => {
   const attempts = [];
+  const navigations = [];
   const executor = new AgentExecutor({
     platform: "win32",
     launchNativeApp: async (app) => attempts.push(app),
+    capabilities: {
+      hasBrowserBackend: () => false,
+      navigate: async (...args) => navigations.push(args),
+    },
     execFileFn: async () => assert.fail("Windows used the macOS launcher"),
   });
   const opened = await executor.executeStep(
@@ -212,13 +217,23 @@ test("Stage 4 Windows launcher uses its adapter and leaves native delivery unver
     { backend: "native" },
   );
   assert.match(opened.outcome, /Requested launch/);
-  await assert.rejects(
-    executor.executeStep(
-      { action: "open_url", args: { url: "https://example.test/" } },
-      {},
-    ),
-    /network egress boundary/,
-  );
+  const destinations = [
+    "https://example.test/",
+    "https://example.test/redirect-to-private",
+    "http://127.0.0.1:8080/",
+    "http://localhost/",
+    "http://192.168.1.1/",
+    "http://169.254.169.254/latest/meta-data/",
+    "http://[::1]/",
+  ];
+  for (const url of destinations) {
+    for (const action of ["open_url", "navigate"]) {
+      await assert.rejects(
+        executor.executeStep({ action, args: { url } }, {}),
+        /network egress boundary/,
+      );
+    }
+  }
   await assert.rejects(
     executor.executeStep(
       {
@@ -229,12 +244,57 @@ test("Stage 4 Windows launcher uses its adapter and leaves native delivery unver
     ),
     /network egress boundary/,
   );
+  assert.deepEqual(navigations, []);
+  assert.deepEqual(attempts, ["Notepad"]);
+});
+
+test("AgentExecutor blocks browser launch and native browser input without egress containment", async () => {
+  let launches = 0;
+  let inputs = 0;
+  const executor = new AgentExecutor({
+    platform: "win32",
+    launchNativeApp: async () => launches++,
+    readNativeFocus: async () => ({
+      application: "Brave Browser",
+      window: "window-1",
+      control: "control-1",
+      editable: true,
+    }),
+    runDesktopStep: async () => inputs++,
+  });
   await assert.rejects(
     executor.executeStep(
-      { action: "navigate", args: { url: "https://example.test/" } },
+      { action: "open_application", args: { app: "Brave" } },
       {},
     ),
     /network egress boundary/,
   );
-  assert.deepEqual(attempts, ["Notepad"]);
+  await assert.rejects(
+    executor.executeStep(
+      { action: "click", args: { x: 100, y: 100 } },
+      { backend: "native" },
+    ),
+    /network egress boundary/,
+  );
+  await assert.rejects(
+    executor.executeStep(
+      { action: "press_key", args: { key: "ENTER" } },
+      { backend: "native", activeApp: "Google Chrome" },
+    ),
+    /network egress boundary/,
+  );
+  assert.equal(launches, 0);
+  assert.equal(inputs, 0);
+  const macExecutor = new AgentExecutor({
+    platform: "darwin",
+    fsImpl: { existsSync: () => true },
+    execFileFn: async () => assert.fail("browser launch must not dispatch"),
+  });
+  await assert.rejects(
+    macExecutor.executeStep(
+      { action: "open_application", args: { app: "Safari" } },
+      {},
+    ),
+    /network egress boundary/,
+  );
 });

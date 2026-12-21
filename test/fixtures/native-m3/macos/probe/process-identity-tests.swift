@@ -20,7 +20,7 @@ private enum ProcessIdentityTests {
         )
         precondition(owner == TargetProcess(pid: 42, launched: launched))
 
-        expectRefusal(.process) {
+        expectRefusal(.frontmostUnavailable) {
             _ = try establishTargetProcess(
                 nil,
                 expectedBundle: "org.vex.fixture.native-marker",
@@ -28,7 +28,7 @@ private enum ProcessIdentityTests {
                 verifyCode: { _ in true }
             )
         }
-        expectRefusal(.process) {
+        expectRefusal(.processTerminated) {
             _ = try establishTargetProcess(
                 ProcessIdentityEvidence(
                     pid: 42,

@@ -14,6 +14,42 @@ const { CapabilityRouter } = require("./capabilities");
 const { matchLabel } = require("../pointing");
 
 const execFileAsync = promisify(execFile);
+const BROWSER_APPS = new Set([
+  "arc",
+  "brave",
+  "bravebrowser",
+  "chrome",
+  "chromium",
+  "duckduckgo",
+  "firefox",
+  "googlechrome",
+  "librewolf",
+  "microsoftedge",
+  "msedge",
+  "opera",
+  "safari",
+  "safaritechnologypreview",
+  "torbrowser",
+  "vivaldi",
+  "waterfox",
+]);
+const NATIVE_BROWSER_INPUT = new Set([
+  "click",
+  "click_optional",
+  "click_element",
+  "enter_text",
+  "press_key",
+  "scroll",
+  "select_option",
+  "type_text",
+]);
+
+function isBrowserApp(name) {
+  const normalized = String(name || "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, "");
+  return BROWSER_APPS.has(normalized) || normalized.endsWith("browser");
+}
 
 class AgentExecutor {
   constructor({
@@ -96,6 +132,14 @@ class AgentExecutor {
     )
       throw Error("Blocked: no eligible focused native input target.");
     if (
+      context.backend !== "browser" &&
+      NATIVE_BROWSER_INPUT.has(action) &&
+      isBrowserApp(nativeFocus?.application || context.activeApp)
+    )
+      throw Error(
+        "Blocked: browser interaction is unavailable without an enforced network egress boundary.",
+      );
+    if (
       context.verifiedNativeFocus &&
       !sameFocus(
         context.verifiedNativeFocus,
@@ -135,6 +179,10 @@ class AgentExecutor {
       case "open_application":
       case "focus_application": {
         if (this.platform === "win32") {
+          if (isBrowserApp(args.app))
+            throw Error(
+              "Blocked: browser interaction is unavailable without an enforced network egress boundary.",
+            );
           if (!this.launchNativeApp)
             throw Error("Blocked: native application launch unavailable.");
           await this.launchNativeApp(args.app, signal);
@@ -148,6 +196,10 @@ class AgentExecutor {
         if (!info.installed) {
           throw Error(`${info.name} is not installed on this Mac.`);
         }
+        if (isBrowserApp(info.name))
+          throw Error(
+            "Blocked: browser interaction is unavailable without an enforced network egress boundary.",
+          );
         await this.execFileFn("/usr/bin/open", ["-a", info.name], {
           signal,
           timeout: 8000,

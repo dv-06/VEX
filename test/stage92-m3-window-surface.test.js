@@ -128,6 +128,28 @@ test("window helper cancellation holds settlement through close and cannot repla
   await assert.rejects(read(ticket, signal()), /consumed/);
 });
 
+test("window helper timeout reports the last bounded transport phase", async () => {
+  const child = new EventEmitter();
+  child.stdout = new EventEmitter();
+  child.stdin = new EventEmitter();
+  child.exitCode = null;
+  child.kills = 0;
+  child.kill = () => {
+    child.kills++;
+    setImmediate(() => child.emit("close", null));
+  };
+  child.stdin.end = (_request, done) => done();
+  const read = createWindowSurfaceReader(
+    { ...scope, ...geometry },
+    () => child,
+  );
+  await assert.rejects(
+    read(ticket, signal()),
+    /timed out at waiting-for-helper-response after \d+ ms/,
+  );
+  assert.equal(child.kills, 1);
+});
+
 test("collector command binds only the fixed fixture arguments and probe observation", async () => {
   const {
     runSurfaceCommand,

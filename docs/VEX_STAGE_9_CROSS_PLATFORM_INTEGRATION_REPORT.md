@@ -130,3 +130,84 @@ The earlier Windows checkpoint remains partial: the HWND-scoped physical surface
 ## 16. Recommended next steps
 
 Use an authorized Windows build host for deterministic native/PowerShell validation first. Separately prepare bounded, sanitized phase diagnostics for both physical refusal paths. Any further physical attempt requires separate explicit authorization and must not be inferred from this integration report. Do not retry the Windows capture or macOS probe automatically. Keep native activation and Stage 9.3 disabled until the safety prerequisites, evidence scopes, platform builds and independently verified physical gates are reviewed.
+
+## 17. Remaining-blockers investigation — 21 December 2026
+
+This follow-up is based on integration checkpoint `739178d8a1b48f91fe3dde7e4edc936f94d3b148`. It preserves the checkpoint findings above and records additional offline investigation only. No physical attempt, fixture launch, native input, permission change, native activation or Stage 9.3 operation was performed.
+
+The follow-up worktree is on `stage9-remaining-blockers`, branched directly from that checkpoint. The remote Windows and macOS qualification refs were rechecked at `7c96c14e13cf80e176b7818480fb083e283dd34b` and `b478b4e051a454840c626fa481035c42d5ebe903`, respectively. The original OpenSky checkout remains on `vex` at `a0eab1ae52380d5a20ff2f8cadf282f932c38510`, with its existing remotes and dirty work preserved.
+
+### Windows WGC timeout
+
+The cited physical log `stage9-window-surface-physical-20261220T160716Z-e4e8a41e.log` is not present in the integration checkout, original checkout or this session's saved evidence. The available checkpoint report establishes that pre-capture scope checks passed, the bounded helper timed out without a digest/timestamp, and the runner drained. It has no operation-level timestamps, so the exact physical timeout phase is **not established**.
+
+Source tracing confirms the reader starts its unchanged 500 ms deadline before opening the pinned helper. Its budget therefore includes local helper preflight/startup, request delivery, response processing and waiting for child close. The helper creates the HWND-bound capture item, device, frame pool and session before `StartCapture`; it then polls for a frame for at most 150 ms. After a frame, it bounds digest, explicit frame/session/pool close and final scope validation to 500 ms from capture start. Its exception output is generic, and its stderr is discarded by the reader. These bounds cannot prove whether the prior attempt stalled in startup, WGC initialization, frame acquisition, texture mapping/digest, scope revalidation or drainage. The source does not establish an unavailable frame or a target-window state change.
+
+The reader now records a bounded, non-content transport phase (`helper-startup`, request write, waiting for response, response received, waiting for close, or helper closed) and elapsed milliseconds in timeout/refusal diagnostics. A synthetic regression verifies that a 500 ms timeout reports the last phase and still awaits the child close. This improves the next offline/authorized diagnostic record without changing the timeout, capture scope or helper binary. It cannot identify an internal WGC call that stalls after request delivery. To distinguish those calls, the native helper needs reviewed, static phase markers/timestamps, a refreshed helper hash pin, and Windows offline build/harness verification before any separately authorized physical attempt. No retry or timeout increase is justified by current evidence.
+
+### macOS process refusal
+
+The saved `stage9-macos-qualification/physical-run.log` was inspected and contains exactly `Fixture evidence refused: process`. It does not distinguish `NSWorkspace.shared.frontmostApplication == nil` from a terminated frontmost application. Later LaunchServices observations of the expected bundle/path, launch date and active state are not contemporaneous and cannot identify the failed predicate. The refusal occurred before AX window ownership, session/readback checks or capture.
+
+The gate uses OS-derived `NSWorkspace` foreground identity, then checks the exact bundle identifier, symlink-resolved executable URL, non-nil launch date, and Security.framework running-code validity against the pinned requirement. Repeated reads compare PID plus launch date; AX nodes must have the same PID and the Ready/session values are rechecked. The source does not accept a caller-supplied PID or path as proof. LaunchServices metadata is not substituted for the live foreground process or code-validity checks.
+
+The process policy now records distinct `frontmostUnavailable` and `processTerminated` refusal reasons; bundle, executable, launch-date and signing refusals retain their separate codes. Synthetic tests cover each refusal and valid identity, plus stale PID/start time, wrong owner and session. This clarifies future diagnostics without relaxing the gate. It cannot retroactively resolve the generic saved refusal; no physical retry was made. Any later authorized attempt would need the same-run refusal code plus privacy-safe evidence that each OS-derived predicate was evaluated, before AX or capture is considered.
+
+### Independent audit of the three safety remediations
+
+| Remediation | Source/test result |
+| --- | --- |
+| Legacy command admission | The ordinary command IPC rejects while `AgentController.isRunning()` is true. Read-only workflow runs use a separate admission check that rejects an active agent, active execution, busy/voice/review state or observation lease; normal workflow execution also remains controller-owned. `npm run smoke` passed the active-controller overlap case and verified that a competing scroll did not dispatch. No separate renderer channel for arbitrary desktop input was found in the main-process IPC surface. |
+| Native cancellation/drainage | `Access` passes `awaitDrain` for a native press and does not replace a pending press with a snapshot. macOS cancellation waits for worker exit; Windows cancellation waits for helper close. The controller/lifecycle suite passed 45/45, including uncertain effects holding admission, cancelled press leases, worker/helper drainage, late observations and no replay after recovery. |
+| Browser egress | Both production injection points use `browserCdp: null`; direct `navigate`/`open_url` actions fail closed. The executor now also refuses to launch or send native click/key/text/scroll/select input to recognized browser applications without enforced egress. Regression tests cover public, localhost, loopback, private-address, link-local metadata and redirect-path URLs, browser launch, and native browser input; no navigation or input dispatch occurs. Existing BrowserCDP local-server tests, including redirect and in-page interaction fixtures, passed 19/19 as component tests, not as evidence of an egress firewall. VEX-managed browser navigation and interaction remain unavailable. This closes the agent's direct-URL and recognized-native-browser-input paths; it is not an OS-level egress firewall and does not filter user-driven browsing or every unidentified browser-like application. Restoring managed browsing requires an independently reviewed boundary that controls redirects and subsequent requests, not merely a URL precheck or loopback CDP. |
+
+### Formatting baseline
+
+`npm run check` was rerun and stops at repository-wide Prettier before its Node test step. The exact failures remain the ten files listed in section 12: `app/agent/action-lifecycle.js`, `app/agent/agent.js`, `app/agent/native-fixture-contract.js`, `app/agent/outcome-monitor.js`, `app/controls/native-fixture-preflight.js`, `app/controls/windows.js`, `test/stage91.test.js`, `test/stage92-m3-contract.test.js`, `test/stage92-m3-lifecycle.test.js`, and `test/stage92-m3-native.test.js`. None is changed from the integration checkpoint; the follow-up's changed JavaScript files pass targeted Prettier. The script explicitly runs `prettier --check app scripts test package.json && node --test`, so these repository-wide baseline failures prevent the script from reaching tests. The full Node suite was run independently. Historical files were not reformatted.
+
+### Windows validation availability and reproducible offline checklist
+
+The current host is Darwin arm64. `pwsh`, `powershell`, `dotnet`, `cl.exe` and `msbuild` are all unavailable. No Windows native build, PowerShell harness, staging-map validation, Windows package build or Windows test was run here; macOS builds are not evidence of Windows compilation. On an enrolled Windows development host, run the following offline checks in a PowerShell session and an x64 Visual Studio Developer shell. Keep all outputs outside the checkout:
+
+```powershell
+$out = Join-Path $env:TEMP 'vex-stage9-offline'
+New-Item -ItemType Directory -Force $out | Out-Null
+dotnet build .\test\fixtures\native-m3\windows\VexNativeTestFixture.csproj -c Release -warnaserror -o (Join-Path $out 'fixture')
+dotnet build .\test\fixtures\native-m3\windows-probe\VexFixtureUiaProbe.csproj -c Release -warnaserror -o (Join-Path $out 'uia-probe')
+cl /nologo /std:c++20 /W4 /WX /O2 /MT /EHsc /Fo"$out\" /Fe"$out\VexFixtureWindowSurface.exe" .\test\fixtures\native-m3\windows-surface\main.cpp d3d11.lib dwmapi.lib bcrypt.lib windowsapp.lib user32.lib
+pwsh -NoLogo -NoProfile -File .\test\fixtures\native-m3\windows-surface\harness.test.ps1
+node --test
+npm run check
+```
+
+Before any use of the staging template, independently review updated source-overlay and binary pins; then run `stage.ps1` in its default mapping-only mode with the reviewed candidate/baseline/Node digests and artifact root. Do not pass `-Apply`, do not invoke `collector.ps1 -CaptureWindowSurface`, and do not launch the physical fixture as part of this offline checklist. The template's mapping-only invocation is:
+
+```powershell
+pwsh -NoLogo -NoProfile -File .\test\fixtures\native-m3\windows-surface\stage.ps1 `
+  -CandidateSha256 <reviewed-candidate-sha256> `
+  -BaselineSha256 <reviewed-baseline-sha256> `
+  -NodeSha256 <reviewed-node-sha256> `
+  -ArtifactRoot <reviewed-artifact-directory>
+```
+
+### Follow-up verification
+
+| Check | Result |
+| --- | --- |
+| `node --test` | **641 tests: 638 passed, 0 failed, 3 skipped.** The skips remain platform-specific and are not Windows qualification. |
+| Focused window-surface, process-gate and command tests | **21/21 passed**, including transport-phase timeout diagnostics, the synthetic macOS identity policy, and browser launch/native-input refusal. |
+| Shared controller, contract, recovery and drainage tests | **45/45 passed.** |
+| Browser CDP and agent workflow tests | **19/19 passed** against the existing local test fixtures. No production egress boundary was exercised. |
+| `npm run smoke` | **Passed**, including active-controller admission, read-only workflows, cancellation and renderer paths. |
+| `npm run check` | **Failed at Prettier** on the same ten unchanged checkpoint files listed above; Node tests are therefore not invoked by this command. |
+| Changed-file Prettier | **Passed** for changed JavaScript. |
+| Swift 6 warnings-as-errors builds | **Passed** for the macOS probe and fixture; both outputs were arm64 Mach-O and were not launched. |
+| `npm run pack -- --config.directories.output=/tmp/vex-stage9-remaining-blockers-pack` | **Passed** for macOS arm64; signing was skipped because no valid Developer ID identity was available. |
+| Windows validation matrix | **Not run**; required toolchain is unavailable on this host. |
+| Physical qualification | **Not performed**, as required. |
+
+### Remaining physical evidence and readiness
+
+The Windows timeout still requires evidence that distinguishes helper startup, WGC item/device/session initialization, frame acquisition, digest/map work, teardown and helper close. The current JS diagnostic narrows only transport-level timing; native phase instrumentation and a newly reviewed/pinned build are prerequisites before any future attempt. The macOS saved output cannot identify the old refusal predicate; the new distinct codes are synthetic-policy-tested but have no live OS observation. Windows native builds and PowerShell offline checks also remain pending on a Windows host. Managed browser navigation remains disabled pending enforced egress and redirect containment. Repository-wide Prettier remains blocked by the ten unchanged paths.
+
+**Decision: B — implementation stable for offline integration; physical qualification remains blocked by identified prerequisites.** The available offline fixes and regression suites pass, but Windows validation is unrun and both physical failures lack sufficient contemporaneous evidence. Before separately authorized physical review, require the Windows offline build/harness and pin checks, same-run phase diagnostics for WGC, and per-predicate macOS refusal evidence. Native activation and Stage 9.3 remain disabled.

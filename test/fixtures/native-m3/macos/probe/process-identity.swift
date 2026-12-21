@@ -2,7 +2,8 @@ import Darwin
 import Foundation
 
 enum Refusal: String, Error {
-    case arguments, permission, capturePermission, process, build, window, tree, target
+    case arguments, permission, capturePermission, frontmostUnavailable, processTerminated
+    case build, window, tree, target
     case bundle, executable, launch, baseline, changed, surface, display, capture, deadline
 }
 
@@ -25,7 +26,8 @@ func establishTargetProcess(
     expectedExecutable: URL,
     verifyCode: (pid_t) throws -> Bool
 ) throws -> TargetProcess {
-    guard let evidence, !evidence.terminated else { throw Refusal.process }
+    guard let evidence else { throw Refusal.frontmostUnavailable }
+    guard !evidence.terminated else { throw Refusal.processTerminated }
     guard evidence.bundleIdentifier == expectedBundle else { throw Refusal.bundle }
     guard evidence.executableURL?.resolvingSymlinksInPath() == expectedExecutable else {
         throw Refusal.executable
