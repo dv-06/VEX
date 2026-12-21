@@ -25,7 +25,6 @@ class AgentExecutor {
     openPath = null,
     platform = process.platform,
     launchNativeApp = null,
-    launchDefaultUrl = null,
     readNativeFocus = null,
     requestApproval = null,
     getExtraAllowedRoots = () => [],
@@ -47,7 +46,6 @@ class AgentExecutor {
     this.openPath = openPath;
     this.platform = platform;
     this.launchNativeApp = launchNativeApp;
-    this.launchDefaultUrl = launchDefaultUrl;
     this.readNativeFocus = readNativeFocus;
     this.requestApproval = requestApproval;
     this.getExtraAllowedRoots = getExtraAllowedRoots;
@@ -159,30 +157,11 @@ class AgentExecutor {
       }
 
       case "navigate": {
-        if (this.capabilities?.hasBrowserBackend()) {
-          return this.capabilities.navigate(context, args, signal);
-        }
-        // Fallback when no CDP backend was injected
-        const cleanUrl = validateUrl(args.url);
-        if (this.platform === "win32") {
-          if (!this.launchDefaultUrl || args.browser)
-            throw Error("Blocked: requested browser launch unavailable.");
-          await this.launchDefaultUrl(cleanUrl, signal);
-          return { outcome: "Requested opening the URL" };
-        }
-        await this.execFileFn(
-          "/usr/bin/open",
-          ["-a", args.browser || "Brave Browser", cleanUrl],
-          {
-            signal,
-            timeout: 8000,
-          },
-        );
-        context.activeApp = args.browser || "Brave Browser";
-        return {
-          outcome: `Opened ${cleanUrl} in ${context.activeApp}`,
-          activeApp: context.activeApp,
-        };
+        if (!this.capabilities?.hasBrowserBackend())
+          throw Error(
+            "Blocked: browser navigation is unavailable without an enforced network egress boundary.",
+          );
+        return this.capabilities.navigate(context, args, signal);
       }
 
       case "open_url": {
@@ -194,38 +173,9 @@ class AgentExecutor {
         ) {
           return this.capabilities.navigate(context, { url: cleanUrl }, signal);
         }
-        if (this.platform === "win32") {
-          if (!this.launchDefaultUrl || args.browser)
-            throw Error("Blocked: requested browser launch unavailable.");
-          await this.launchDefaultUrl(cleanUrl, signal);
-          return { outcome: "Requested opening the URL" };
-        }
-        let openArgs = [cleanUrl];
-        let targetApp = "Default Browser";
-        if (args.browser) {
-          const bInfo = findInstalledMacApp(args.browser, this.fs.existsSync);
-          if (!bInfo.installed) {
-            throw Error(`${bInfo.name} is not installed on this Mac.`);
-          }
-          openArgs = ["-a", bInfo.name, cleanUrl];
-          targetApp = bInfo.name;
-        }
-        await this.execFileFn("/usr/bin/open", openArgs, {
-          signal,
-          timeout: 8000,
-        });
-        if (args.browser) {
-          signal?.throwIfAborted?.();
-          await this.execFileFn("/usr/bin/open", ["-a", targetApp], {
-            signal,
-            timeout: 5000,
-          }).catch(() => {});
-        }
-        context.activeApp = targetApp;
-        return {
-          outcome: `Navigated to ${cleanUrl} in ${targetApp}`,
-          activeApp: targetApp,
-        };
+        throw Error(
+          "Blocked: browser navigation is unavailable without an enforced network egress boundary.",
+        );
       }
 
       case "find_element": {

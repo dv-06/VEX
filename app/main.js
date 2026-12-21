@@ -1900,7 +1900,11 @@ async function runReadOnlyWorkflow(input, token) {
                 const point = await cursor();
                 checkAdmission();
                 if (
-                  movedDuringAction(pointerMode(config.pointerMode), origin, point)
+                  movedDuringAction(
+                    pointerMode(config.pointerMode),
+                    origin,
+                    point,
+                  )
                 )
                   throw Error(
                     "Blocked: you took control or the observation scope changed.",
@@ -1931,6 +1935,8 @@ ipcMain.on("command", async (event, input) => {
   }
   if (readOnlyWorkflowRunning || guard.access.observing)
     return status("Blocked: a read-only workflow observation is active.");
+  if (agent?.isRunning())
+    return status("Blocked: another controller task is active.");
   if (waylandOnly) return waylandCommand(event, input);
   const command = numberCommand(input, numbers.active, config.language);
   if (command === undefined) numbers.clear();
@@ -2335,7 +2341,8 @@ else
       };
 
       const capabilities = new CapabilityRouter({
-        browserCdp,
+        // Loopback CDP does not constrain page navigation or network egress.
+        browserCdp: null,
         observer,
         getControlMap: () => guard.map(),
         runDesktopStep: desktopStepRunner,
@@ -2348,16 +2355,12 @@ else
         runDesktopStep: desktopStepRunner,
         getControlMap: () => guard.map(),
         observer,
-        browserCdp,
+        browserCdp: null,
         capabilities,
         openPath: (targetPath) => shell.openPath(targetPath),
         readNativeFocus: guard.access.supports("focus")
           ? readNativeFocus
           : null,
-        launchDefaultUrl: (url, signal) => {
-          signal?.throwIfAborted();
-          return shell.openExternal(url);
-        },
         launchNativeApp: (name, signal) => {
           signal?.throwIfAborted();
           const key =
@@ -2417,7 +2420,9 @@ else
         memoryBudget: ai.memoryBudget,
         checkAdmission: () => {
           if (guard.access.observing)
-            throw Error("Blocked: a read-only workflow observation is still active.");
+            throw Error(
+              "Blocked: a read-only workflow observation is still active.",
+            );
         },
         onWatchEscape: () => {
           workspaceWasVisible = Boolean(

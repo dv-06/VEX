@@ -2,8 +2,8 @@ const assert = require("node:assert/strict");
 const { ipcMain, screen, systemPreferences } = require("electron");
 const { Guard } = require("../app/controls/guard");
 
-// Exercise the real command handler, including the post-action read. Supply
-// synthetic frames and intercept input before submitting any scroll command.
+// Exercise the controller-owned read-only workflow route and prove that
+// unsupported plans cannot reach the desktop executor.
 module.exports = async function testReplay({ bar, driver, send, check }) {
   const original = {
     scroll: driver.scroll,
@@ -32,29 +32,46 @@ module.exports = async function testReplay({ bar, driver, send, check }) {
       assert.equal(data.kind, "frame");
       ipcMain.emit("result", {}, data.id, "synthetic frame " + ++frame);
     };
-    // With no other foreground window, Windows can leave the bar focused.
-    // Labels still display, but a mixed workflow must stop before any input.
     driver.focus = () => {};
-    bar.isFocused = () => true;
-    await send('save workflow visual ["label Ready"]');
+    await send('save workflow visual ["wait"]');
     await check('$("answer").textContent==="Saved visual"');
     await send("run workflow visual");
-    await check('$("answer").textContent==="Workflow complete"');
+    await check(
+      '$("answer").textContent==="Read-only workflow observations verified."',
+    );
+    await send("delete workflow visual");
+    await check('$("answer").textContent==="Deleted visual"');
+    bar.isFocused = () => true;
+    await send('save workflow label ["label Ready"]');
+    await check('$("answer").textContent==="Saved label"');
+    await send("run workflow label");
+    await check(
+      '$("answer").textContent==="Blocked: Quick Bar workflows support only wait, wait for, and expect."',
+    );
+    assert.equal(frame, 0);
+    assert.deepEqual(scrolls, []);
+    await send("delete workflow label");
+    await check('$("answer").textContent==="Deleted label"');
     await send('save workflow mixed ["label Ready","scroll down"]');
     await check('$("answer").textContent==="Saved mixed"');
     await send("run workflow mixed");
-    await check('$("answer").textContent==="Paused · You took control"');
+    await check(
+      '$("answer").textContent==="Blocked: Quick Bar workflows support only wait, wait for, and expect."',
+    );
     assert.equal(frame, 0);
     assert.deepEqual(scrolls, []);
     bar.isFocused = original.isFocused;
-    console.log("Retained focus allows labels and blocks mixed workflows");
+    await send("delete workflow mixed");
+    await check('$("answer").textContent==="Deleted mixed"');
+    console.log("Read-only workflow route blocks label and input actions");
     await send('save workflow twice ["scroll down","scroll down"]');
     await check('$("answer").textContent==="Saved twice"');
     await send("run workflow twice");
-    await check('$("answer").textContent==="Paused · You took control"');
-    assert.deepEqual(scrolls, [600]);
-    assert.equal(frame, 2);
-    console.log("Pointer takeover stopped workflow replay after one scroll");
+    await check(
+      '$("answer").textContent==="Blocked: Quick Bar workflows support only wait, wait for, and expect."',
+    );
+    assert.deepEqual(scrolls, []);
+    assert.equal(frame, 0);
   } finally {
     driver.scroll = original.scroll;
     driver.move = original.move;

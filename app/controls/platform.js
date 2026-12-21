@@ -1,6 +1,8 @@
 const { Worker } = require("node:worker_threads");
 
-function macAdapter(startWorker = (file, options) => new Worker(file, options)) {
+function macAdapter(
+  startWorker = (file, options) => new Worker(file, options),
+) {
   let worker;
   function close() {
     const old = worker;
@@ -74,6 +76,7 @@ class Access {
     this.adapter = adapter;
     this.limit = limit;
     this.canDrainObservation = canDrainObservation;
+    this.pendingMethod = null;
   }
   supports(method) {
     return typeof this.adapter?.[method] === "function";
@@ -102,11 +105,13 @@ class Access {
       !this.adapter?.[method] ||
       target.signal?.aborted ||
       this.observing ||
-      (this.pending && (observe || method !== "snapshot"))
+      (this.pending &&
+        (observe || method !== "snapshot" || this.pendingMethod === "press"))
     )
       return null;
     this.pending?.abort();
     const controller = (this.pending = new AbortController());
+    this.pendingMethod = method;
     if (observe) this.observation = controller;
     const signal = target.signal
       ? AbortSignal.any([target.signal, controller.signal])
@@ -120,14 +125,17 @@ class Access {
       const result = await this.adapter[method]({
         ...target,
         signal,
-        ...(observe && { awaitDrain: true }),
+        ...((observe || method === "press") && { awaitDrain: true }),
       });
       return signal.aborted ? null : result;
     } catch {
       return null;
     } finally {
       clearTimeout(timer);
-      if (this.pending === controller) this.pending = null;
+      if (this.pending === controller) {
+        this.pending = null;
+        this.pendingMethod = null;
+      }
       if (observe) this.observation = undefined;
     }
   }

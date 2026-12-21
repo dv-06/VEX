@@ -1,6 +1,7 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { EventEmitter } = require("node:events");
+const { spawnSync } = require("node:child_process");
 const { createHash } = require("node:crypto");
 const fs = require("node:fs");
 const os = require("node:os");
@@ -162,6 +163,42 @@ test("macOS probe contract requires exact AX identity and one fixture-window dig
     assert.equal(validMacEvidence(evidence), false);
   }
 });
+
+test(
+  "macOS process identity gate rejects stale and mismatched evidence",
+  { skip: process.platform !== "darwin" },
+  () => {
+    const root = fs.mkdtempSync(
+      path.join(os.tmpdir(), "vex-process-identity-"),
+    );
+    try {
+      const binary = path.join(root, "process-identity-tests");
+      const compiled = spawnSync(
+        "swiftc",
+        [
+          "-swift-version",
+          "6",
+          "-warnings-as-errors",
+          "-parse-as-library",
+          "test/fixtures/native-m3/macos/probe/process-identity.swift",
+          "test/fixtures/native-m3/macos/probe/process-identity-tests.swift",
+          "-o",
+          binary,
+        ],
+        { encoding: "utf8", timeout: 30000 },
+      );
+      assert.equal(compiled.status, 0, compiled.stderr);
+      const result = spawnSync(binary, [], {
+        encoding: "utf8",
+        timeout: 5000,
+      });
+      assert.equal(result.status, 0, result.stderr);
+      assert.match(result.stdout, /macOS process identity gate tests passed/);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  },
+);
 
 test("probe executable pin rejects tampering and symbolic-link substitution", () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "vex-stage9-probe-"));

@@ -10,16 +10,6 @@ private let prefix = "vex.native-fixture."
 private let targetName = "Record test marker"
 private let nodeLimit = 48
 
-private enum Refusal: String, Error {
-    case arguments, permission, capturePermission, process, build, window, tree, target
-    case bundle, executable, launch, baseline, changed, surface, display, capture, deadline
-}
-
-private struct TargetProcess: Equatable {
-    let pid: pid_t
-    let launched: Date
-}
-
 private struct WindowBounds: Encodable, Equatable {
     let x: Double
     let y: Double
@@ -90,22 +80,27 @@ private struct Probe {
 
     func process() throws -> TargetProcess {
         try checkpoint()
-        guard let foreground = NSWorkspace.shared.frontmostApplication,
-              !foreground.isTerminated else { throw Refusal.process }
-        guard foreground.bundleIdentifier == fixtureBundle else { throw Refusal.bundle }
-        guard foreground.executableURL?.resolvingSymlinksInPath() == executable else {
-            throw Refusal.executable
+        let foreground = NSWorkspace.shared.frontmostApplication.map {
+            ProcessIdentityEvidence(
+                pid: $0.processIdentifier,
+                terminated: $0.isTerminated,
+                bundleIdentifier: $0.bundleIdentifier,
+                executableURL: $0.executableURL,
+                launched: $0.launchDate
+            )
         }
-        guard let launched = foreground.launchDate else { throw Refusal.launch }
-        let pid = foreground.processIdentifier
-        let attributes = [kSecGuestAttributePid as String: pid] as CFDictionary
-        var guest: SecCode?
-        guard SecCodeCopyGuestWithAttributes(nil, attributes, [], &guest) == errSecSuccess,
-              let guest,
-              SecCodeCheckValidity(guest, [], requirement) == errSecSuccess else {
-            throw Refusal.build
+        return try establishTargetProcess(
+            foreground,
+            expectedBundle: fixtureBundle,
+            expectedExecutable: executable
+        ) { pid in
+            let attributes = [kSecGuestAttributePid as String: pid] as CFDictionary
+            var guest: SecCode?
+            return SecCodeCopyGuestWithAttributes(nil, attributes, [], &guest) == errSecSuccess &&
+                guest.map {
+                    SecCodeCheckValidity($0, [], requirement) == errSecSuccess
+                } == true
         }
-        return TargetProcess(pid: pid, launched: launched)
     }
 
     func value(_ element: AXUIElement, _ key: String) throws -> CFTypeRef? {
@@ -140,7 +135,8 @@ private struct Probe {
 
     func assertOwner(_ node: AXUIElement, _ owner: TargetProcess) throws {
         var pid: pid_t = 0
-        guard AXUIElementGetPid(node, &pid) == .success, pid == owner.pid else {
+        guard AXUIElementGetPid(node, &pid) == .success,
+              hasSameOwner(pid, owner.pid) else {
             throw Refusal.tree
         }
     }
@@ -322,22 +318,22 @@ private struct Probe {
             throw Refusal.baseline
         }
 
-        guard try process() == owner else { throw Refusal.changed }
+        guard hasSameProcess(try process(), owner) else { throw Refusal.changed }
         let checkedRoot = try window(owner)
         guard CFEqual(checkedRoot, root) else { throw Refusal.changed }
         let second = try nodes(checkedRoot, owner)
         guard first.allSatisfy({ key, item in second[key].map { CFEqual(item, $0) } == true }),
-              try status(sessionNode) == session,
+              hasSameSession(try status(sessionNode), session),
               try status(statusNode) == baseline else { throw Refusal.changed }
         try verifyTarget(button)
         let surfaceTarget = try await fixtureWindow(owner, root)
         let surface = try await captureWindow(surfaceTarget)
         let confirmedSurface = try await fixtureWindow(owner, root)
-        guard try process() == owner, CFEqual(try window(owner), root),
+        guard hasSameProcess(try process(), owner), CFEqual(try window(owner), root),
               confirmedSurface.window.windowID == surfaceTarget.window.windowID,
               confirmedSurface.bounds == surfaceTarget.bounds,
               confirmedSurface.displayUUID == surfaceTarget.displayUUID,
-              try status(sessionNode) == session,
+              hasSameSession(try status(sessionNode), session),
               try status(statusNode) == baseline else { throw Refusal.changed }
         try checkpoint()
 

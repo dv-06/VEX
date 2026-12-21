@@ -83,7 +83,6 @@ test("Stage 9.2 legacy load does not change stored v0 bytes", async (t) => {
   assert.equal(fs.readFileSync(file, "utf8"), contents);
 });
 
-
 function runController(lines, options = {}) {
   const controller =
     options.controller ??
@@ -163,12 +162,16 @@ test("Stage 9.2 slow observation reaches deadline and late read cannot verify", 
   const observation = Promise.withResolvers();
   let matches = 0;
   let nativeSignal;
-  const access = new Access({
-    snapshot({ signal }) {
-      nativeSignal = signal;
-      return observation.promise;
+  const access = new Access(
+    {
+      snapshot({ signal }) {
+        nativeSignal = signal;
+        return observation.promise;
+      },
     },
-  }, 1000, { canDrainObservation: true });
+    1000,
+    { canDrainObservation: true },
+  );
   const { controller, promise } = runController(["wait for Alpha"], {
     read: (signal) => access.observe("snapshot", {}, signal),
     matches: async () => {
@@ -373,18 +376,22 @@ test("F3 Stop settles the workflow while holding native admission until match dr
   const entered = Promise.withResolvers();
   let nativeSignal;
   let competingReads = 0;
-  const access = new Access({
-    matches({ signal, awaitDrain }) {
-      nativeSignal = signal;
-      assert.equal(awaitDrain, true);
-      entered.resolve();
-      return match.promise;
+  const access = new Access(
+    {
+      matches({ signal, awaitDrain }) {
+        nativeSignal = signal;
+        assert.equal(awaitDrain, true);
+        entered.resolve();
+        return match.promise;
+      },
+      snapshot() {
+        competingReads++;
+        return [alpha];
+      },
     },
-    snapshot() {
-      competingReads++;
-      return [alpha];
-    },
-  }, 1000, { canDrainObservation: true });
+    1000,
+    { canDrainObservation: true },
+  );
   const { controller, promise } = runController(["expect Alpha"], {
     read: async () => [alpha],
     matches: (target, signal) => access.observe("matches", target, signal),
@@ -406,12 +413,16 @@ test("F3 Stop settles the workflow while holding native admission until match dr
 test("F3 adapter deadline requests cancellation and never releases an unsettled lease", async () => {
   const operation = Promise.withResolvers();
   const abort = Promise.withResolvers();
-  const access = new Access({
-    snapshot({ signal }) {
-      signal.addEventListener("abort", abort.resolve, { once: true });
-      return operation.promise;
+  const access = new Access(
+    {
+      snapshot({ signal }) {
+        signal.addEventListener("abort", abort.resolve, { once: true });
+        return operation.promise;
+      },
     },
-  }, 1, { canDrainObservation: true });
+    1,
+    { canDrainObservation: true },
+  );
   const pending = access.observe("snapshot");
   await abort.promise;
   assert.equal(access.observing, true);
@@ -419,18 +430,57 @@ test("F3 adapter deadline requests cancellation and never releases an unsettled 
   operation.resolve([alpha]);
   assert.equal(await pending, null);
   assert.equal(access.observing, false);
-  const unsupported = new Access({ snapshot: () => assert.fail("unverified drainage") });
+  const unsupported = new Access({
+    snapshot: () => assert.fail("unverified drainage"),
+  });
   assert.equal(await unsupported.observe("snapshot"), null);
+});
+
+test("F3 cancelled native press holds admission until the adapter drains", async () => {
+  const operation = Promise.withResolvers();
+  const aborted = Promise.withResolvers();
+  let nativeSignal;
+  let awaitDrain;
+  let snapshots = 0;
+  const access = new Access({
+    press(options) {
+      nativeSignal = options.signal;
+      awaitDrain = options.awaitDrain;
+      nativeSignal.addEventListener("abort", aborted.resolve, { once: true });
+      return operation.promise;
+    },
+    snapshot() {
+      snapshots++;
+      return [alpha];
+    },
+  });
+  const controller = new AbortController();
+  const press = access.run("press", { signal: controller.signal });
+  controller.abort();
+  await aborted.promise;
+  assert.equal(awaitDrain, true);
+  assert.equal(nativeSignal.aborted, true);
+  assert.equal(await access.run("snapshot"), null);
+  assert.equal(snapshots, 0);
+  operation.resolve(false);
+  assert.equal(await press, null);
+  assert.deepEqual(await access.run("snapshot"), [alpha]);
+  assert.equal(snapshots, 1);
 });
 
 test("F3 macOS abort ignores a late worker response and awaits exit", async () => {
   const worker = new EventEmitter();
   const messages = [];
   worker.postMessage = (message) => messages.push(message);
-  worker.terminate = () => assert.fail("fixture exits before forced termination");
-  const access = new Access(macAdapter(() => worker), 1000, {
-    canDrainObservation: true,
-  });
+  worker.terminate = () =>
+    assert.fail("fixture exits before forced termination");
+  const access = new Access(
+    macAdapter(() => worker),
+    1000,
+    {
+      canDrainObservation: true,
+    },
+  );
   const controller = new AbortController();
   const observation = access.observe("snapshot", {}, controller.signal);
   controller.abort();
@@ -453,9 +503,13 @@ test("F3 Windows abort requests helper termination and awaits close", async () =
   child.exitCode = null;
   let killed = 0;
   child.kill = () => ++killed;
-  const access = new Access(createAdapter(() => child), 1000, {
-    canDrainObservation: true,
-  });
+  const access = new Access(
+    createAdapter(() => child),
+    1000,
+    {
+      canDrainObservation: true,
+    },
+  );
   const controller = new AbortController();
   const observation = access.observe("snapshot", {}, controller.signal);
   controller.abort();
@@ -468,4 +522,65 @@ test("F3 Windows abort requests helper termination and awaits close", async () =
   child.emit("close", 1);
   assert.equal(await observation, null);
   assert.equal(access.observing, false);
+});
+
+test("F3 cancelled press keeps macOS worker and Windows helper leases through drainage", async () => {
+  const worker = new EventEmitter();
+  const messages = [];
+  worker.postMessage = (message) => messages.push(message);
+  worker.terminate = () =>
+    assert.fail("worker should exit before forced termination");
+  const nativeMac = macAdapter(() => worker);
+  const initialSnapshot = nativeMac.snapshot({
+    signal: new AbortController().signal,
+  });
+  worker.emit("message", [alpha]);
+  await initialSnapshot;
+  const macAccess = new Access({
+    press: (options) => nativeMac.press(options),
+    snapshot: () => [alpha],
+  });
+  const macAbort = new AbortController();
+  const macPress = macAccess.run("press", { signal: macAbort.signal });
+  macAbort.abort();
+  assert.equal(messages[1].method, "press");
+  assert.equal(messages[2].method, "close");
+  assert.equal(await macAccess.run("snapshot"), null);
+  worker.emit("exit", 0);
+  assert.equal(await macPress, null);
+  assert.deepEqual(await macAccess.run("snapshot"), [alpha]);
+
+  const child = new EventEmitter();
+  child.stdin = new EventEmitter();
+  child.stdin.write = () => {};
+  child.stdin.end = () => {};
+  child.stdout = new EventEmitter();
+  child.stdout.setEncoding = () => child.stdout;
+  child.exitCode = null;
+  child.kill = () => {};
+  const nativeWindows = createAdapter(() => child);
+  const window = "a".repeat(64);
+  const control = {
+    id: "b".repeat(64),
+    role: "button",
+    name: "Fixture button",
+    x: 0,
+    y: 0,
+    width: 10,
+    height: 10,
+  };
+  const windowsAccess = new Access({
+    press: (options) => nativeWindows.press({ ...options, window, control }),
+    snapshot: () => [alpha],
+  });
+  const windowsAbort = new AbortController();
+  const windowsPress = windowsAccess.run("press", {
+    signal: windowsAbort.signal,
+  });
+  windowsAbort.abort();
+  assert.equal(await windowsAccess.run("snapshot"), null);
+  child.exitCode = 1;
+  child.emit("close", 1);
+  assert.equal(await windowsPress, null);
+  assert.deepEqual(await windowsAccess.run("snapshot"), [alpha]);
 });

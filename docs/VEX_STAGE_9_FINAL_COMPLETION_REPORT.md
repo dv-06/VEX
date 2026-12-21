@@ -1,5 +1,7 @@
 # VEX Stage 9 final status
 
+> **This is not a Stage 9 completion declaration.** For the current consolidated status, integration findings, test matrix and blockers, see the [Stage 9 cross-platform integration report](VEX_STAGE_9_CROSS_PLATFORM_INTEGRATION_REPORT.md). Its decision is **B: implementation consolidated; physical qualification remains blocked**.
+
 ## Decision
 
 **Stage 9 is incomplete.** The fixed native fixture lifecycle works with injected test capabilities and real disposable SQLite storage. The macOS probe now has a fixture-window-only ScreenCaptureKit path, but its single physical attempt refused at process validation before AX or capture evidence was produced. Windows remains partially qualified. The live macOS AX and Windows UIA evidence and delivery paths remain disabled. No native activation was performed. Stage 9.3 route cutover remains gated on M3, as specified by the workflow convergence plan. [Workflow convergence plan](VEX_STAGE_9_2_WORKFLOW_CONVERGENCE_PLAN.md) · [Adapter evidence investigation](VEX_STAGE_9_2_M3_1_1_ADAPTER_EVIDENCE_INVESTIGATION.md)
@@ -134,3 +136,7 @@ Before launch, read-only preflight returned `AX_TRUSTED=true`, `SCREEN_CAPTURE=t
 | `npm run pack` | Passed for macOS arm64 with electron-builder 26.18.1 after restoring the locked dependencies in the isolated worktree. The temporary unsigned directory package was removed after verification; signing was not tested. |
 
 This is a blocked, partial macOS qualification—not a Stage 9 pass. Independent corroboration, actual AX mapping, physical display evidence, a successful bounded capture, native cancellation under load, loaded-image attestation, and all production native routes remain unqualified and disabled. Windows remains partially qualified with its published WGC timeout unchanged.
+
+## Consolidated cross-platform integration update
+
+The integration report is authoritative for the combined branch's current status. It records the offline controller-ownership, native-drainage and browser-egress fixes; the corrected smoke workflow; restoration of the exact existing Stage 6 case inventory; deterministic macOS process-gate policy tests; and the current verification results (**639 Node tests: 636 passed, 0 failed, 3 skipped; offline smoke and macOS arm64 package passed**). `npm run check` still stops at ten pre-existing Prettier failures in unchanged checkpoint files. Windows native builds and PowerShell validation remain unrun on the macOS host. Neither physical failure has been resolved or retried, and native activation and Stage 9.3 remain disabled.

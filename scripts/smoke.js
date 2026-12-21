@@ -1,9 +1,10 @@
+let smokePhase = "startup";
 process.on("uncaughtException", (e) => {
   console.error(e);
   process.exitCode = 1;
 });
 setTimeout(() => {
-  console.error("Smoke timeout");
+  console.error("Smoke timeout during " + smokePhase);
   process.exit(1);
 }, 35000).unref();
 const {
@@ -17,6 +18,12 @@ const {
 const { setTimeout: wait } = require("node:timers/promises");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
+const { AgentController } = require("../app/agent/agent");
+const originalIsRunning = AgentController.prototype.isRunning;
+let forceAgentRunning = false;
+AgentController.prototype.isRunning = function () {
+  return forceAgentRunning || originalIsRunning.call(this);
+};
 const dir = fs.mkdtempSync(
   require("node:path").join(require("node:os").tmpdir(), "opensky-test-"),
 );
@@ -145,6 +152,20 @@ app
     assert(bar.isVisible());
     await require("./smoke-controls")(bar);
     const run = (code) => bar.webContents.executeJavaScript(code);
+    const originalScroll = driver.scroll;
+    let scrollInvoked = false;
+    driver.scroll = () => {
+      scrollInvoked = true;
+    };
+    forceAgentRunning = true;
+    try {
+      await run('sky.send("command", "scroll down")');
+      await wait(100);
+      assert.equal(scrollInvoked, false);
+    } finally {
+      forceAgentRunning = false;
+      driver.scroll = originalScroll;
+    }
     const check = async (code) => {
       for (let i = 0; i < 160; i++) {
         if (await run(code)) return;
@@ -604,15 +625,16 @@ app
       times[18].toFixed(1),
       "ms",
     );
-    // Save and run through the real command bar before configuring a model.
-    await send('save workflow badge ["label Ready"]');
+    // Exercise the controller-owned read-only workflow route before model setup.
+    await send('save workflow badge ["wait"]');
     await check('$("answer").textContent==="Saved badge"');
     await send("run workflow badge");
-    await check('$("answer").textContent==="Workflow complete"');
-    await waitForLabel("Ready");
+    await check(
+      '$("answer").textContent==="Read-only workflow observations verified."',
+    );
     await send("delete workflow badge");
     await check('$("answer").textContent==="Deleted badge"');
-    console.log("Offline workflow save, replay and deletion passed");
+    console.log("Offline read-only workflow save, replay and deletion passed");
     await send("What is this?");
     await check('!$("settings").hidden && $("prompt").value==="What is this?"');
     assert.equal(await run('$("pointerMode").value'), "controller");
@@ -1128,6 +1150,7 @@ app
     await check("!voice && !stream && !context");
     console.log("Automatic listening with synthetic audio and Stop passed");
     // Simulate a worklet rejecting after Stop and a successful restart.
+    smokePhase = "register deferred worklet rejection";
     await run(`{
       const original = AudioWorklet.prototype.addModule;
       AudioWorklet.prototype.addModule = function () {
@@ -1136,14 +1159,23 @@ app
       };
       window.oldStart = beginVoice(); void 0;
     }`);
+    smokePhase = "wait for deferred worklet rejection hook";
     await check('typeof window.abortOld==="function"');
+    smokePhase = "stop deferred worklet";
     await run('$("stop").click()');
+    smokePhase = "verify stopped worklet";
     await check("!voice && !stream && !context");
+    smokePhase = "restart voice";
     await run("beginVoice()");
+    smokePhase = "settle deferred worklet";
     await run("window.abortOld(); window.oldStart");
+    smokePhase = "refresh voice settings";
     await run('sky.invoke("settings")');
+    smokePhase = "verify restarted voice";
     await check('voice && stream && context?.state==="running"');
+    smokePhase = "stop restarted voice";
     await run('$("stop").click()');
+    smokePhase = "verify stopped restarted voice";
     await check("!voice && !stream && !context");
     // Exercise both Live sample rates through the actual renderer worklet.
     for (const [provider, sampleRate] of [

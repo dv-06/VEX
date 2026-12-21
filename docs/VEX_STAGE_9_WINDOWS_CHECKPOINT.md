@@ -1,5 +1,7 @@
 # Windows Stage 9 qualification checkpoint
 
+> Current integrated status and the source-bounded analysis of the WGC timeout are in the [Stage 9 cross-platform integration report](VEX_STAGE_9_CROSS_PLATFORM_INTEGRATION_REPORT.md). This historical checkpoint remains partial and the physical timeout was not retried.
+
 **Windows is partially qualified. Stage 9 is incomplete.** A prior approved physical read-only run verified the enrolled fixture's process and foreground window, read the exact UIA target and Ready baseline, and confirmed post-run process cleanup. Protected staging later passed independent verification of 491 payloads and 518 ownership and access checks. The subsequent one-shot surface attempt passed the collector's fixture and UIA scope checks, then reported a window-surface helper timeout. It returned no digest or capture timestamp. The collector drained the runner pipes and postchecks found no fixture, probe or helper processes. No retry or input occurred.
 
 | Evidence or gate | Status |

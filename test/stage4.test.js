@@ -205,7 +205,6 @@ test("Stage 4 Windows launcher uses its adapter and leaves native delivery unver
   const executor = new AgentExecutor({
     platform: "win32",
     launchNativeApp: async (app) => attempts.push(app),
-    launchDefaultUrl: async (url) => attempts.push(url),
     execFileFn: async () => assert.fail("Windows used the macOS launcher"),
   });
   const opened = await executor.executeStep(
@@ -213,9 +212,12 @@ test("Stage 4 Windows launcher uses its adapter and leaves native delivery unver
     { backend: "native" },
   );
   assert.match(opened.outcome, /Requested launch/);
-  await executor.executeStep(
-    { action: "open_url", args: { url: "https://example.test/" } },
-    {},
+  await assert.rejects(
+    executor.executeStep(
+      { action: "open_url", args: { url: "https://example.test/" } },
+      {},
+    ),
+    /network egress boundary/,
   );
   await assert.rejects(
     executor.executeStep(
@@ -225,7 +227,14 @@ test("Stage 4 Windows launcher uses its adapter and leaves native delivery unver
       },
       {},
     ),
-    /unavailable/,
+    /network egress boundary/,
   );
-  assert.deepEqual(attempts, ["Notepad", "https://example.test/"]);
+  await assert.rejects(
+    executor.executeStep(
+      { action: "navigate", args: { url: "https://example.test/" } },
+      {},
+    ),
+    /network egress boundary/,
+  );
+  assert.deepEqual(attempts, ["Notepad"]);
 });
